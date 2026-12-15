@@ -1,0 +1,314 @@
+[
+  {
+    "timestamp": "2026-12-15T10:00:03+00:00",
+    "source": "zeek-sensor-01",
+    "source_type": "zeek",
+    "event_type": "dns_query",
+    "severity": "informational",
+    "src_ip": "10.10.1.10",
+    "dst_ip": "192.0.2.53",
+    "src_port": 51406,
+    "dst_port": 53,
+    "protocol": "UDP",
+    "user": "alice",
+    "host": "ws-fin-04",
+    "domain": "docs.python.org",
+    "action": "allowed",
+    "labels": [
+      "synthetic",
+      "benign"
+    ],
+    "confidence": 0.95
+  },
+  {
+    "timestamp": "2026-12-15T10:00:06+00:00",
+    "source": "zeek-sensor-01",
+    "source_type": "zeek",
+    "event_type": "network_flow",
+    "severity": "informational",
+    "src_ip": "10.10.1.11",
+    "dst_ip": "198.51.100.20",
+    "src_port": 49992,
+    "dst_port": 443,
+    "protocol": "TCP",
+    "user": "alice",
+    "host": "ws-eng-01",
+    "domain": "docs.python.org",
+    "action": "allowed",
+    "labels": [
+      "synthetic",
+      "benign"
+    ],
+    "confidence": 0.95
+  },
+  {
+    "timestamp": "2026-12-15T10:00:09+00:00",
+    "source": "zeek-sensor-01",
+    "source_type": "zeek",
+    "event_type": "dns_query",
+    "severity": "informational",
+    "src_ip": "10.10.1.12",
+    "dst_ip": "192.0.2.53",
+    "src_port": 49865,
+    "dst_port": 53,
+    "protocol": "UDP",
+    "user": "carol",
+    "host": "ws-fin-04",
+    "domain": "pypi.org",
+    "action": "allowed",
+    "labels": [
+      "synthetic",
+      "benign"
+    ],
+    "confidence": 0.95
+  },
+  {
+    "timestamp": "2026-12-15T10:00:12+00:00",
+    "source": "zeek-sensor-01",
+    "source_type": "zeek",
+    "event_type": "network_flow",
+    "severity": "informational",
+    "src_ip": "10.10.1.13",
+    "dst_ip": "198.51.100.20",
+    "src_port": 49397,
+    "dst_port": 443,
+    "protocol": "TCP",
+    "user": "bob",
+    "host": "ws-fin-04",
+    "domain": "docs.python.org",
+    "action": "allowed",
+    "labels": [
+      "synthetic",
+      "benign"
+    ],
+    "confidence": 0.95
+  },
+  {
+    "timestamp": "2026-12-15T10:00:05+00:00",
+    "source": "suricata-edge-01",
+    "source_type": "ids",
+    "event_type": "port_scan",
+    "severity": "medium",
+    "src_ip": "203.0.113.45",
+    "dst_ip": "10.10.2.15",
+    "src_port": 52096,
+    "dst_port": 22,
+    "protocol": "TCP",
+    "host": "srv-app-02",
+    "action": "blocked",
+    "labels": [
+      "synthetic",
+      "reconnaissance"
+    ],
+    "confidence": 0.88
+  },
+  {
+    "timestamp": "2026-12-15T10:00:06+00:00",
+    "source": "suricata-edge-01",
+    "source_type": "ids",
+    "event_type": "port_scan",
+    "severity": "medium",
+    "src_ip": "203.0.113.45",
+    "dst_ip": "10.10.2.15",
+    "src_port": 52224,
+    "dst_port": 80,
+    "protocol": "TCP",
+    "host": "srv-app-02",
+    "action": "blocked",
+    "labels": [
+      "synthetic",
+      "reconnaissance"
+    ],
+    "confidence": 0.88
+  },
+  {
+    "timestamp": "2026-12-15T10:00:07+00:00",
+    "source": "suricata-edge-01",
+    "source_type": "ids",
+    "event_type": "port_scan",
+    "severity": "medium",
+    "src_ip": "203.0.113.45",
+    "dst_ip": "10.10.2.15",
+    "src_port": 52239,
+    "dst_port": 443,
+    "protocol": "TCP",
+    "host": "srv-app-02",
+    "action": "blocked",
+    "labels": [
+      "synthetic",
+      "reconnaissance"
+    ],
+    "confidence": 0.88
+  },
+  {
+    "timestamp": "2026-12-15T10:00:08+00:00",
+    "source": "suricata-edge-01",
+    "source_type": "ids",
+    "event_type": "port_scan",
+    "severity": "medium",
+    "src_ip": "203.0.113.45",
+    "dst_ip": "10.10.2.15",
+    "src_port": 52518,
+    "dst_port": 3389,
+    "protocol": "TCP",
+    "host": "srv-app-02",
+    "action": "blocked",
+    "labels": [
+      "synthetic",
+      "reconnaissance"
+    ],
+    "confidence": 0.88
+  },
+  {
+    "timestamp": "2026-12-15T10:00:09+00:00",
+    "source": "linux-auth-01",
+    "source_type": "syslog",
+    "event_type": "auth_failure",
+    "severity": "medium",
+    "src_ip": "198.51.100.77",
+    "dst_ip": "10.10.2.10",
+    "src_port": 44309,
+    "dst_port": 22,
+    "protocol": "TCP",
+    "user": "svc_deploy",
+    "host": "srv-bastion-01",
+    "process_name": "sshd",
+    "action": "failed",
+    "labels": [
+      "synthetic",
+      "credential_access"
+    ],
+    "confidence": 0.91
+  },
+  {
+    "timestamp": "2026-12-15T10:00:10+00:00",
+    "source": "linux-auth-01",
+    "source_type": "syslog",
+    "event_type": "auth_failure",
+    "severity": "medium",
+    "src_ip": "198.51.100.77",
+    "dst_ip": "10.10.2.10",
+    "src_port": 44014,
+    "dst_port": 22,
+    "protocol": "TCP",
+    "user": "svc_deploy",
+    "host": "srv-bastion-01",
+    "process_name": "sshd",
+    "action": "failed",
+    "labels": [
+      "synthetic",
+      "credential_access"
+    ],
+    "confidence": 0.91
+  },
+  {
+    "timestamp": "2026-12-15T10:00:11+00:00",
+    "source": "linux-auth-01",
+    "source_type": "syslog",
+    "event_type": "auth_failure",
+    "severity": "medium",
+    "src_ip": "198.51.100.77",
+    "dst_ip": "10.10.2.10",
+    "src_port": 44288,
+    "dst_port": 22,
+    "protocol": "TCP",
+    "user": "svc_deploy",
+    "host": "srv-bastion-01",
+    "process_name": "sshd",
+    "action": "failed",
+    "labels": [
+      "synthetic",
+      "credential_access"
+    ],
+    "confidence": 0.91
+  },
+  {
+    "timestamp": "2026-12-15T10:00:24+00:00",
+    "source": "linux-auth-01",
+    "source_type": "syslog",
+    "event_type": "auth_success",
+    "severity": "high",
+    "src_ip": "198.51.100.77",
+    "dst_ip": "10.10.2.10",
+    "src_port": 44555,
+    "dst_port": 22,
+    "protocol": "TCP",
+    "user": "svc_deploy",
+    "host": "srv-bastion-01",
+    "process_name": "sshd",
+    "action": "accepted",
+    "labels": [
+      "synthetic",
+      "credential_access",
+      "post_bruteforce"
+    ],
+    "confidence": 0.93
+  },
+  {
+    "timestamp": "2026-12-15T10:06:30+00:00",
+    "source": "zeek-sensor-01",
+    "source_type": "zeek",
+    "event_type": "c2_beacon",
+    "severity": "high",
+    "src_ip": "10.10.1.24",
+    "dst_ip": "203.0.113.200",
+    "src_port": 51102,
+    "dst_port": 8443,
+    "protocol": "TCP",
+    "user": "bob",
+    "host": "ws-eng-02",
+    "process_name": "updater_tmp.exe",
+    "domain": "telemetry-sync.example.invalid",
+    "action": "observed",
+    "labels": [
+      "synthetic",
+      "command_and_control"
+    ],
+    "confidence": 0.86
+  },
+  {
+    "timestamp": "2026-12-15T10:07:00+00:00",
+    "source": "zeek-sensor-01",
+    "source_type": "zeek",
+    "event_type": "c2_beacon",
+    "severity": "high",
+    "src_ip": "10.10.1.24",
+    "dst_ip": "203.0.113.200",
+    "src_port": 51280,
+    "dst_port": 8443,
+    "protocol": "TCP",
+    "user": "bob",
+    "host": "ws-eng-02",
+    "process_name": "updater_tmp.exe",
+    "domain": "telemetry-sync.example.invalid",
+    "action": "observed",
+    "labels": [
+      "synthetic",
+      "command_and_control"
+    ],
+    "confidence": 0.86
+  },
+  {
+    "timestamp": "2026-12-15T10:00:15+00:00",
+    "source": "canary-decoy-vault",
+    "source_type": "deception",
+    "event_type": "canary_access",
+    "severity": "high",
+    "src_ip": "10.10.1.24",
+    "dst_ip": "10.10.99.5",
+    "src_port": 53120,
+    "dst_port": 445,
+    "protocol": "TCP",
+    "user": "canary_admin_decoy",
+    "host": "decoy-fileserver-01",
+    "asset_id": "decoy-001",
+    "action": "attempted_access",
+    "labels": [
+      "synthetic",
+      "deception",
+      "canary"
+    ],
+    "confidence": 0.99,
+    "is_deception": true
+  }
+]
