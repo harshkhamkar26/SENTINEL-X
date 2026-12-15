@@ -1,0 +1,17 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env.example
+    environment:
+      SENTINELX_ENV: development
+      SENTINELX_DATABASE_URL: sqlite:////app/artifacts/sentinelx.db
+    volumes:
+      - sentinelx_data:/app/artifacts
+
+volumes:
+  sentinelx_data:
