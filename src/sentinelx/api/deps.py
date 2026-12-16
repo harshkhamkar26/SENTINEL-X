@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from sentinelx.core.config import Settings
 from sentinelx.core.security import RoleName, decode_access_token
+from sentinelx.db.demo_seed import ensure_demo_seeded_if_empty
 from sentinelx.db.models import User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/token")
@@ -67,6 +68,8 @@ def get_db(container: AppContainer = Depends(get_container)) -> Generator[Sessio
     """Provide a scoped SQLAlchemy session."""
     session = container.session_factory()
     try:
+        if container.settings.auto_seed_on_empty:
+            ensure_demo_seeded_if_empty(session, model_dir=container.settings.model_dir)
         yield session
     finally:
         session.close()

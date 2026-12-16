@@ -8,10 +8,10 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from sentinelx.agents.orchestrator import AgentOrchestrator
 from sentinelx.api.deps import get_db, get_settings_dep, require_roles
 from sentinelx.audit.service import AuditService
 from sentinelx.core.config import Settings
+from sentinelx.db.demo_seed import ensure_demo_seeded_if_empty, seed_full_demo_flow
 from sentinelx.db.models import (
     AlertRecord,
     AuditLogRecord,
@@ -28,64 +28,13 @@ from sentinelx.db.models import (
 )
 from sentinelx.detection.engine import DetectionEngineService
 from sentinelx.graph.service import KnowledgeGraphService
-from sentinelx.ingestion.normalizer import IngestionService
 from sentinelx.intel.service import ThreatIntelService
-from sentinelx.ml.pipeline import MLIntelligenceService
 from sentinelx.policy.engine import PolicyEngineService
 from sentinelx.posture.engine import PostureAssessmentService
 from sentinelx.predictive.engine import PredictiveRiskService
 from sentinelx.soar.adapters import SOARExecutorService
-from sentinelx.synthetic.generator import SyntheticEventGenerator
 
 router = APIRouter(prefix="/api/v1/dashboard", tags=["dashboard"])
-
-
-def _seed_full_demo_flow(
-    session: Session,
-    *,
-    actor: str,
-    actor_role: str,
-    model_dir: str,
-    seed: int = 42,
-) -> dict[str, Any]:
-    """Run deterministic end-to-end demo seed: telemetry -> rules -> ML -> KG -> 8-agent."""
-    suite = SyntheticEventGenerator(seed=seed).generate_mixed_suite()
-    ingest = IngestionService(session).ingest_batch(suite, actor=actor, actor_role=actor_role)
-    det = DetectionEngineService(session).run_detection(actor=actor, actor_role=actor_role)
-    ThreatIntelService(session).ensure_default_indicators()
-    session.commit()
-
-    kg = KnowledgeGraphService(session)
-    nodes, edges = kg.sync_from_database()
-
-    # Train ML model if enough labeled samples exist
-    ml_version = None
-    try:
-        ml_rep = MLIntelligenceService(session, model_dir=model_dir).train_and_register(
-            actor=actor,
-            actor_role=actor_role,
-        )
-        ml_version = ml_rep.version
-    except ValueError:
-        ml_version = None
-
-    # Investigate open cases automatically if none investigated yet
-    cases = list(session.execute(select(CaseRecord)).scalars().all())
-    investigated = 0
-    orch = AgentOrchestrator(session)
-    for case in cases[:3]:
-        investigated += 1
-        orch.investigate_case(case.case_id, actor=actor, actor_role=actor_role, force_full=True)
-
-    return {
-        "accepted_events": ingest.accepted,
-        "detections_created": det.detections_created,
-        "cases_created": det.cases_created,
-        "graph_nodes": nodes,
-        "graph_edges": edges,
-        "ml_version": ml_version,
-        "cases_investigated": investigated,
-    }
 
 
 @router.post("/seed-full-demo")
@@ -96,7 +45,7 @@ def seed_full_demo(
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     """Populate synthetic telemetry, Sigma detections, ML model, KG, and 8-agent reports."""
-    return _seed_full_demo_flow(
+    return seed_full_demo_flow(
         session,
         actor=current_user.username,
         actor_role=current_user.role,
@@ -112,16 +61,9 @@ def get_dashboard_snapshot(
     settings: Settings = Depends(get_settings_dep),
 ) -> dict[str, Any]:
     """Return full SOC workspace snapshot in one request (resilient for serverless)."""
+    if settings.auto_seed_on_empty:
+        ensure_demo_seeded_if_empty(session, model_dir=settings.model_dir)
     event_count = session.execute(select(func.count()).select_from(EventRecord)).scalar_one()
-    if event_count == 0 and settings.auto_seed_on_empty:
-        _seed_full_demo_flow(
-            session,
-            actor="system_autoseed",
-            actor_role="system",
-            model_dir=settings.model_dir,
-            seed=42,
-        )
-        event_count = session.execute(select(func.count()).select_from(EventRecord)).scalar_one()
 
     DetectionEngineService(session).ensure_builtin_rules()
     ThreatIntelService(session).ensure_default_indicators()
