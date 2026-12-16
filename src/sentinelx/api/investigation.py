@@ -37,6 +37,18 @@ def get_case_graph(
     return kg.get_case_subgraph(case_id)
 
 
+@router.get("/graph/full", response_model=GraphSummary)
+def get_full_environment_graph(
+    max_nodes: int = Query(default=120, ge=10, le=300),
+    _: User = Depends(require_roles("analyst", "responder", "manager", "admin")),
+    session: Session = Depends(get_db),
+) -> GraphSummary:
+    """Return full environment Knowledge Graph with grounded evidence references."""
+    kg = KnowledgeGraphService(session)
+    kg.sync_from_database()
+    return kg.get_full_graph(max_nodes=max_nodes)
+
+
 @router.get("/graph/paths", response_model=list[GraphPath])
 def find_graph_paths(
     source: str = Query(..., min_length=1),

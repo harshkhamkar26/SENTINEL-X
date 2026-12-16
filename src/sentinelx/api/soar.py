@@ -17,7 +17,12 @@ from sentinelx.audit.merkle import (
     build_anchor_backend,
 )
 from sentinelx.core.config import Settings
-from sentinelx.db.models import MerkleAnchorRecord, ResponseApprovalRecord, User
+from sentinelx.db.models import (
+    MerkleAnchorRecord,
+    ResponseActionRecord,
+    ResponseApprovalRecord,
+    User,
+)
 from sentinelx.policy.engine import PolicyEngineService, PolicyEvaluationOut
 from sentinelx.soar.adapters import SOARExecutionOut, SOARExecutorService
 from sentinelx.twin.simulator import DigitalTwinSimulator, TwinSimulationResult
@@ -124,6 +129,22 @@ def decide_approval(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+@router.get("/soar/actions", response_model=list[SOARExecutionOut])
+def list_soar_actions(
+    _: User = Depends(require_roles("analyst", "responder", "manager", "admin")),
+    session: Session = Depends(get_db),
+) -> list[SOARExecutionOut]:
+    """List executed and rolled-back SOAR actions."""
+    rows = (
+        session.execute(
+            select(ResponseActionRecord).order_by(ResponseActionRecord.executed_at.desc())
+        )
+        .scalars()
+        .all()
+    )
+    return [SOARExecutorService._to_out(r) for r in rows]
 
 
 @router.post("/soar/execute/{approval_id}", response_model=SOARExecutionOut)

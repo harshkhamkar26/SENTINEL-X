@@ -91,3 +91,15 @@ def test_full_end_to_end_soc_workflow(
     spa_resp = client.get("/")
     assert spa_resp.status_code == 200
     assert "SENTINEL-X" in spa_resp.text
+
+    # 7. Unified dashboard snapshot & full grounded Knowledge Graph
+    snap_resp = client.get("/api/v1/dashboard/snapshot", headers=analyst_headers)
+    assert snap_resp.status_code == 200
+    snap = snap_resp.json()
+    assert snap["counts"]["cases"] >= 2
+    assert len(snap["full_graph"]["evidence_events"]) >= 1
+    assert len(snap["soar_actions"]) >= 1
+
+    full_graph_resp = client.get("/api/v1/graph/full", headers=analyst_headers)
+    assert full_graph_resp.status_code == 200
+    assert full_graph_resp.json()["node_count"] >= 5

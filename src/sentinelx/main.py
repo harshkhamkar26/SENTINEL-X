@@ -17,6 +17,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from sentinelx import __version__
 from sentinelx.api.audit import router as audit_router
 from sentinelx.api.auth import router as auth_router
+from sentinelx.api.dashboard import router as dashboard_router
 from sentinelx.api.deps import AppContainer, SlidingWindowRateLimiter
 from sentinelx.api.detection import router as detection_router
 from sentinelx.api.events import router as events_router
@@ -187,6 +188,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(investigation_router)
     application.include_router(soar_router)
     application.include_router(intelligence_router)
+    application.include_router(dashboard_router)
 
     frontend_dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     index_file = frontend_dist / "index.html"

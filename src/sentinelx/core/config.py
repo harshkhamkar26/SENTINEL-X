@@ -44,6 +44,7 @@ class Settings(BaseSettings):
 
     bootstrap_admin_username: str | None = None
     bootstrap_admin_password: SecretStr | None = None
+    auto_seed_on_empty: bool = False
 
     anchor_backend: Literal["local_hmac", "file_ledger", "evm_rpc"] = "local_hmac"
     anchor_ledger_path: str = "artifacts/audit_ledger.jsonl"

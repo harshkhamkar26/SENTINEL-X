@@ -1,107 +1,113 @@
 import { FormEvent, useEffect, useState } from "react";
-import {
-  CaseItem,
-  GraphSummary,
-  InvestigationReport,
-  login,
-  MerkleAnchorItem,
-  PolicyEvaluation,
-  PostureAssessment,
-  PredictiveRiskReport,
-  sentinelApi,
-  TwinSimulationResult,
-  ValidationReport,
-} from "./api";
-import { AttackGraphCanvas } from "./components/AttackGraphCanvas";
+import { DashboardSnapshot, login, sentinelApi } from "./api";
 import { BlockchainTab } from "./components/BlockchainTab";
-import { MLTab } from "./components/MLTab";
+import { CommandCenterTab, NavTabId } from "./components/CommandCenterTab";
+import { IncidentsAgentsTab } from "./components/IncidentsAgentsTab";
+import { KnowledgeGraphExplorer } from "./components/KnowledgeGraphExplorer";
+import { PredictivePostureTab } from "./components/PredictivePostureTab";
+import { TelemetryMLTab } from "./components/TelemetryMLTab";
+import { TwinSoarTab } from "./components/TwinSoarTab";
 
-type TabId = "cases" | "graph" | "ml" | "predictive" | "twin" | "blockchain" | "posture";
+const NAV_ITEMS: Array<{ id: NavTabId; label: string }> = [
+  { id: "command", label: "Command Center" },
+  { id: "graph", label: "Knowledge Graph" },
+  { id: "incidents", label: "Incidents & 8-Agents" },
+  { id: "telemetry", label: "Telemetry, Rules & ML" },
+  { id: "twin", label: "Digital Twin & SOAR" },
+  { id: "predictive", label: "Predictive & Posture" },
+  { id: "blockchain", label: "Blockchain & Audit" },
+];
 
 export default function App() {
-  const [token, setToken] = useState<string>("");
-  const [role, setRole] = useState<string>("");
+  const [token, setToken] = useState<string>(() => sessionStorage.getItem("sx_token") || "");
+  const [role, setRole] = useState<string>(() => sessionStorage.getItem("sx_role") || "");
   const [username, setUsername] = useState<string>("admin");
   const [password, setPassword] = useState<string>("");
   const [error, setError] = useState<string>("");
-  const [activeTab, setActiveTab] = useState<TabId>("cases");
+  const [activeTab, setActiveTab] = useState<NavTabId>("command");
+  const [busy, setBusy] = useState<boolean>(false);
 
-  const [cases, setCases] = useState<CaseItem[]>([]);
+  const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
   const [selectedCaseId, setSelectedCaseId] = useState<string>("");
-  const [report, setReport] = useState<InvestigationReport | null>(null);
-  const [graph, setGraph] = useState<GraphSummary | null>(null);
-  const [posture, setPosture] = useState<PostureAssessment | null>(null);
-  const [predictive, setPredictive] = useState<PredictiveRiskReport | null>(null);
-  const [validation, setValidation] = useState<ValidationReport | null>(null);
-  const [approvals, setApprovals] = useState<PolicyEvaluation[]>([]);
-  const [twinResult, setTwinResult] = useState<TwinSimulationResult | null>(null);
-  const [twinAction, setTwinAction] = useState<string>("isolate_host");
-  const [twinTarget, setTwinTarget] = useState<string>("srv-bastion-01");
-  const [auditValid, setAuditValid] = useState<{
-    valid: boolean;
-    checked_records: number;
-    latest_hash?: string;
-  } | null>(null);
-  const [anchors, setAnchors] = useState<MerkleAnchorItem[]>([]);
 
-  async function refreshAll(authToken: string) {
+  async function refreshSnapshot(authToken: string) {
     try {
       setError("");
-      const [caseList, postureData, predData, approvalList, auditRes, anchorList] =
-        await Promise.all([
-          sentinelApi.getCases(authToken),
-          sentinelApi.getPosture(authToken),
-          sentinelApi.getPredictiveRisk(authToken),
-          sentinelApi.getApprovals(authToken),
-          sentinelApi.verifyAudit(authToken),
-          sentinelApi.listMerkleAnchors(authToken),
-        ]);
-      setCases(caseList);
-      setPosture(postureData);
-      setPredictive(predData);
-      setApprovals(approvalList);
-      setAuditValid(auditRes);
-      setAnchors(anchorList);
-      if (caseList.length > 0 && !selectedCaseId) {
-        setSelectedCaseId(caseList[0].case_id);
+      const snap = await sentinelApi.getSnapshot(authToken);
+      setSnapshot(snap);
+      if (snap.cases.length > 0 && !selectedCaseId) {
+        setSelectedCaseId(snap.cases[0].case_id);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load SOC telemetry");
+      const msg = err instanceof Error ? err.message : "Failed to load SOC snapshot";
+      if (msg.startsWith("401:")) {
+        sessionStorage.removeItem("sx_token");
+        setToken("");
+      }
+      setError(msg);
     }
   }
 
   useEffect(() => {
-    if (!token || !selectedCaseId) return;
-    Promise.all([
-      sentinelApi.getInvestigations(token, selectedCaseId),
-      sentinelApi.getCaseGraph(token, selectedCaseId),
-    ])
-      .then(([reports, g]) => {
-        setReport(reports[0] ?? null);
-        setGraph(g);
-      })
-      .catch((err) => setError(String(err)));
-  }, [token, selectedCaseId]);
+    if (token) {
+      refreshSnapshot(token);
+    }
+  }, [token]);
 
   async function handleLogin(e: FormEvent) {
     e.preventDefault();
     try {
       setError("");
+      setBusy(true);
       const res = await login(username, password);
+      sessionStorage.setItem("sx_token", res.access_token);
+      sessionStorage.setItem("sx_role", res.role);
       setToken(res.access_token);
       setRole(res.role);
-      await refreshAll(res.access_token);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSeedDemo() {
+    if (!token) return;
+    try {
+      setBusy(true);
+      setError("");
+      await sentinelApi.seedFullDemo(token);
+      await refreshSnapshot(token);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to run guided demo");
+    } finally {
+      setBusy(false);
     }
   }
 
   if (!token) {
     return (
-      <div className="app-shell" style={{ maxWidth: 440, marginTop: 80 }}>
-        <div className="card">
-          <h2>SENTINEL-X SOC Console</h2>
-          <p className="muted">Sign in with your RBAC account to access live intelligence.</p>
+      <div
+        style={{
+          minHeight: "100vh",
+          display: "grid",
+          placeItems: "center",
+          padding: 20,
+        }}
+      >
+        <div className="card" style={{ maxWidth: 460, width: "100%", padding: 28 }}>
+          <div className="brand-title" style={{ marginBottom: 6 }}>
+            <span className="brand-dot" />
+            <span>SENTINEL-X</span>
+          </div>
+          <p className="muted" style={{ marginTop: 0 }}>
+            Self-Adaptive, Evidence-Grounded Multi-Agent Cybersecurity Intelligence &amp;
+            Autonomous Defense Platform
+          </p>
+          <div className="explain-box">
+            <strong>RBAC Protected Console:</strong> Sign in to inspect grounded Knowledge Graphs,
+            8-agent investigations, Digital Twin blast-radius simulations, and Merkle audit proofs.
+          </div>
           {error && <div className="error-banner">{error}</div>}
           <form onSubmit={handleLogin} style={{ display: "grid", gap: 12 }}>
             <input
@@ -117,8 +123,8 @@ export default function App() {
               onChange={(e) => setPassword(e.target.value)}
               required
             />
-            <button type="submit" className="primary">
-              Authenticate
+            <button type="submit" className="primary" disabled={busy}>
+              {busy ? "Authenticating..." : "Sign In to SOC Console"}
             </button>
           </form>
         </div>
@@ -126,359 +132,208 @@ export default function App() {
     );
   }
 
+  const badgeCount = (id: NavTabId): number | undefined => {
+    if (!snapshot) return undefined;
+    if (id === "incidents") return snapshot.counts.cases;
+    if (id === "graph") return snapshot.full_graph.node_count;
+    if (id === "twin")
+      return snapshot.approvals.filter((a) => a.approval_status === "pending").length;
+    if (id === "blockchain") return snapshot.anchors.length;
+    return undefined;
+  };
+
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <h1>SENTINEL-X</h1>
-          <span>Autonomous Cybersecurity Intelligence & Controlled Defense ({role})</span>
-        </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button
-            onClick={async () => {
-              await sentinelApi.seedSynthetic(token);
-              await sentinelApi.runDetection(token);
-              await refreshAll(token);
-            }}
-          >
-            Seed Demo & Detect
-          </button>
-          <button onClick={() => refreshAll(token)}>Refresh</button>
-          <button
-            className="primary"
-            onClick={async () => {
-              await sentinelApi.runDetection(token);
-              await refreshAll(token);
-            }}
-          >
-            Run Detection
-          </button>
-          <button onClick={() => setToken("")}>Sign Out</button>
-        </div>
-      </header>
-
-      {error && <div className="error-banner">{error}</div>}
-
-      <section className="kpi-grid">
-        <div className="card">
-          <div className="muted">NIST CSF 2.0 Score</div>
-          <div className="kpi-value">{posture?.overall_csf_score ?? "--"}/100</div>
-        </div>
-        <div className="card">
-          <div className="muted">NIST AI RMF Score</div>
-          <div className="kpi-value">{posture?.overall_ai_rmf_score ?? "--"}/100</div>
-        </div>
-        <div className="card">
-          <div className="muted">Active Cases</div>
-          <div className="kpi-value">{cases.length}</div>
-        </div>
-        <div className="card">
-          <div className="muted">Audit & Merkle Chain</div>
-          <div className="kpi-value">
-            <span className={`badge ${auditValid?.valid ? "badge-ok" : "badge-danger"}`}>
-              {auditValid?.valid ? `VALID (${auditValid.checked_records})` : "TAMPERED"}
-            </span>
+    <div className="layout-root">
+      {/* Sidebar */}
+      <aside className="sidebar">
+        <div className="brand-box">
+          <div className="brand-title">
+            <span className="brand-dot" />
+            <span>SENTINEL-X</span>
+          </div>
+          <div className="brand-sub">
+            Autonomous SOC &amp; Evidence-Grounded Cyber Defense
           </div>
         </div>
-      </section>
 
-      <nav className="tabs">
-        {(
-          [
-            ["cases", "Cases & Multi-Agent"],
-            ["graph", "Knowledge Graph"],
-            ["ml", "ML & SHAP"],
-            ["predictive", "Predictive Risk"],
-            ["twin", "Digital Twin & SOAR"],
-            ["blockchain", "Blockchain & Audit"],
-            ["posture", "Validation & Posture"],
-          ] as Array<[TabId, string]>
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            className={activeTab === id ? "active-tab" : ""}
-            onClick={() => setActiveTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
-
-      {activeTab === "cases" && (
-        <div className="split-grid">
-          <div className="card">
-            <h3>Correlated Cases</h3>
-            {cases.length === 0 && (
-              <p className="muted">No cases yet. Click "Seed Demo & Detect" above to start.</p>
-            )}
-            {cases.map((c) => (
-              <div
-                key={c.case_id}
-                className={`list-item ${c.case_id === selectedCaseId ? "selected" : ""}`}
-                onClick={() => setSelectedCaseId(c.case_id)}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <strong>{c.title}</strong>
-                  <span className="badge badge-warn">{c.severity_label}</span>
-                </div>
-                <div className="muted">
-                  Risk: {c.risk_score} | Alerts: {c.alert_count} | ATT&CK:{" "}
-                  {c.mitre_techniques.join(", ") || "none"}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="card">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <h3>Evidence-Grounded Investigation</h3>
-              {selectedCaseId && (
-                <button
-                  className="primary"
-                  onClick={async () => {
-                    const rep = await sentinelApi.investigateCase(token, selectedCaseId);
-                    setReport(rep);
-                    await refreshAll(token);
-                  }}
-                >
-                  Run 8-Agent Investigation
-                </button>
-              )}
-            </div>
-            {!report ? (
-              <p className="muted">Run investigation on the selected case to view verified findings.</p>
-            ) : (
-              <div>
-                <p>{report.executive_summary}</p>
-                <p className="muted">
-                  Verified claims: {report.verified_claim_count} | Rejected unsupported:{" "}
-                  {report.rejected_claim_count} | Human escalation:{" "}
-                  {report.escalated_to_human ? "YES" : "NO"}
-                </p>
-                <h4>Verified Conclusions</h4>
-                {report.conclusions.map((con, idx) => (
-                  <div key={idx} className="list-item">
-                    <div>
-                      <strong>{con.finding}</strong>{" "}
-                      <span className="badge badge-ok">{con.verification_status}</span>
-                    </div>
-                    <div className="muted">
-                      Confidence: {con.confidence} | Evidence IDs: {con.supporting_evidence_ids.length}
-                    </div>
-                  </div>
-                ))}
-                <h4>Reconstructed Timeline ({report.timeline.length})</h4>
-                {report.timeline.slice(0, 6).map((t) => (
-                  <div key={t.event_id} className="muted" style={{ marginBottom: 4 }}>
-                    [{t.timestamp}] <strong>{t.event_type}</strong> — {t.summary}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {activeTab === "graph" && (
-        <div className="card">
-          <h3>Cybersecurity Knowledge Graph (Selected Case)</h3>
-          <AttackGraphCanvas graph={graph} />
-        </div>
-      )}
-
-      {activeTab === "ml" && <MLTab token={token} onError={setError} />}
-
-      {activeTab === "predictive" && (
-        <div className="card">
-          <h3>Predictive Threat Intelligence (Forecasts & Uncertainty Intervals)</h3>
-          <p className="muted">Evaluated events: {predictive?.evaluated_events ?? 0}</p>
-          <table>
-            <thead>
-              <tr>
-                <th>Entity</th>
-                <th>Classification</th>
-                <th>Predicted Risk</th>
-                <th>95% CI</th>
-                <th>Trend</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(predictive?.elevated_entities ?? []).map((item) => (
-                <tr key={`${item.entity_type}:${item.entity_key}`}>
-                  <td>
-                    {item.entity_type}:{item.entity_key}
-                  </td>
-                  <td>
-                    <span className="badge badge-info">{item.classification}</span>
-                  </td>
-                  <td>{item.predicted_risk_score}</td>
-                  <td>
-                    [{item.ci_low}, {item.ci_high}]
-                  </td>
-                  <td>{item.trend}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {activeTab === "twin" && (
-        <div className="split-grid">
-          <div className="card">
-            <h3>Digital Twin What-If Containment Simulator</h3>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-              <select value={twinAction} onChange={(e) => setTwinAction(e.target.value)}>
-                <option value="isolate_host">isolate_host</option>
-                <option value="block_ip">block_ip</option>
-                <option value="disable_user">disable_user</option>
-                <option value="create_ticket">create_ticket</option>
-              </select>
-              <input value={twinTarget} onChange={(e) => setTwinTarget(e.target.value)} />
+        <nav className="nav-list">
+          {NAV_ITEMS.map((item) => {
+            const count = badgeCount(item.id);
+            return (
               <button
-                className="primary"
-                onClick={async () => {
-                  const res = await sentinelApi.simulateTwin(token, twinAction, twinTarget);
-                  setTwinResult(res);
-                }}
+                key={item.id}
+                className={`nav-btn ${activeTab === item.id ? "active" : ""}`}
+                onClick={() => setActiveTab(item.id)}
               >
-                Simulate Impact
+                <span>{item.label}</span>
+                {count !== undefined && <span className="nav-pill">{count}</span>}
               </button>
-              {selectedCaseId && (
-                <button
-                  onClick={async () => {
-                    await sentinelApi.evaluatePolicy(token, selectedCaseId, twinAction, twinTarget);
-                    await refreshAll(token);
-                  }}
-                >
-                  Submit to Policy Gate
-                </button>
-              )}
-            </div>
-            {twinResult && (
-              <div className="list-item">
-                <div>
-                  <strong>Operational Impact Score: {twinResult.operational_impact_score}/100</strong>
-                </div>
-                <div className="muted">
-                  Affected services: {twinResult.affected_services.join(", ") || "none"}
-                </div>
-                <div className="muted">
-                  Alternatives: {twinResult.lower_impact_alternatives.join("; ") || "none"}
-                </div>
-              </div>
-            )}
-          </div>
+            );
+          })}
+        </nav>
 
-          <div className="card">
-            <h3>Policy & Human Approval Queue</h3>
-            {approvals.map((ap) => (
-              <div key={ap.approval_id} className="list-item">
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <strong>
-                    {ap.action_type} -&gt; {ap.target}
-                  </strong>
-                  <span className="badge badge-warn">{ap.approval_status}</span>
-                </div>
-                <div className="muted">
-                  Policy: {ap.policy_decision} | Twin Impact: {ap.operational_impact_score}
-                </div>
-                <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                  {ap.approval_status === "pending" && (
-                    <>
-                      <button
-                        onClick={async () => {
-                          await sentinelApi.decideApproval(token, ap.approval_id, true);
-                          await refreshAll(token);
-                        }}
-                      >
-                        Approve
-                      </button>
-                      <button
-                        onClick={async () => {
-                          await sentinelApi.decideApproval(token, ap.approval_id, false);
-                          await refreshAll(token);
-                        }}
-                      >
-                        Reject
-                      </button>
-                    </>
-                  )}
-                  {ap.approval_status === "approved" && (
-                    <button
-                      className="primary"
-                      onClick={async () => {
-                        await sentinelApi.executeSoar(token, ap.approval_id);
-                        await refreshAll(token);
-                      }}
-                    >
-                      Execute (Dry-Run)
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
+        <div style={{ marginTop: "auto", paddingTop: 14, borderTop: "1px solid var(--border)" }}>
+          <div className="muted">
+            Signed in as <strong>{snapshot?.user.username ?? username}</strong>
+          </div>
+          <div className="badge badge-info" style={{ marginTop: 6 }}>
+            Role: {role || snapshot?.user.role}
           </div>
         </div>
-      )}
+      </aside>
 
-      {activeTab === "blockchain" && (
-        <BlockchainTab
-          token={token}
-          anchors={anchors}
-          auditValid={auditValid}
-          onRefresh={() => refreshAll(token)}
-          onError={setError}
-        />
-      )}
-
-      {activeTab === "posture" && (
-        <div className="card">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h3>NIST CSF 2.0 / AI RMF & Continuous ATT&CK Validation</h3>
+      {/* Main Content */}
+      <div className="main-area">
+        <header className="topbar">
+          <div>
+            <strong>{NAV_ITEMS.find((i) => i.id === activeTab)?.label}</strong>
+            <div className="muted" style={{ fontSize: "0.78rem" }}>
+              AI assists reasoning — deterministic policy &amp; evidence verification govern action.
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button className="primary" disabled={busy} onClick={handleSeedDemo}>
+              {busy ? "Running…" : "Seed Demo & Detect"}
+            </button>
+            <button onClick={() => refreshSnapshot(token)}>Refresh</button>
             <button
-              className="primary"
-              onClick={async () => {
-                setValidation(await sentinelApi.runValidation(token));
+              onClick={() => {
+                sessionStorage.removeItem("sx_token");
+                sessionStorage.removeItem("sx_role");
+                setToken("");
+                setSnapshot(null);
               }}
             >
-              Run Validation Replay
+              Sign Out
             </button>
           </div>
-          {validation && (
-            <div className="list-item" style={{ marginTop: 12 }}>
-              <strong>
-                Validation Passed: {validation.scenarios_passed}/{validation.scenarios_run} (ATT&CK
-                Coverage: {(validation.coverage_ratio * 100).toFixed(0)}%)
-              </strong>
-              <div className="muted">
-                Covered: {validation.covered_techniques.join(", ")} | Gaps:{" "}
-                {validation.detection_gaps.join(", ") || "none"}
+        </header>
+
+        <main className="content-wrap">
+          {error && <div className="error-banner">{error}</div>}
+
+          {/* Top KPI Strip */}
+          <section className="kpi-grid">
+            <div className="card">
+              <div className="kpi-label">NIST CSF 2.0</div>
+              <div className="kpi-value">
+                {snapshot?.posture.overall_csf_score ?? "--"}
+                <span className="muted"> /100</span>
               </div>
             </div>
+            <div className="card">
+              <div className="kpi-label">NIST AI RMF</div>
+              <div className="kpi-value">
+                {snapshot?.posture.overall_ai_rmf_score ?? "--"}
+                <span className="muted"> /100</span>
+              </div>
+            </div>
+            <div className="card">
+              <div className="kpi-label">Events / Cases</div>
+              <div className="kpi-value">
+                {snapshot?.counts.events ?? 0}{" "}
+                <span className="muted">/ {snapshot?.counts.cases ?? 0} cases</span>
+              </div>
+            </div>
+            <div className="card">
+              <div className="kpi-label">Knowledge Graph</div>
+              <div className="kpi-value">
+                {snapshot?.full_graph.node_count ?? 0}{" "}
+                <span className="muted">nodes / {snapshot?.full_graph.edge_count ?? 0} edges</span>
+              </div>
+            </div>
+            <div className="card">
+              <div className="kpi-label">Audit Hash Chain</div>
+              <div className="kpi-value" style={{ fontSize: "1.1rem", marginTop: 10 }}>
+                <span
+                  className={`badge ${
+                    snapshot?.audit_verify.valid ? "badge-ok" : "badge-danger"
+                  }`}
+                >
+                  {snapshot?.audit_verify.valid
+                    ? `VALID (${snapshot.audit_verify.checked_records})`
+                    : "COMPROMISED"}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          {activeTab === "command" && (
+            <CommandCenterTab
+              snapshot={snapshot}
+              onNavigate={setActiveTab}
+              onSeedDemo={handleSeedDemo}
+              busy={busy}
+            />
           )}
-          <table>
-            <thead>
-              <tr>
-                <th>Framework</th>
-                <th>Function</th>
-                <th>Score</th>
-                <th>Evidence</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(posture?.dimensions ?? []).map((d) => (
-                <tr key={`${d.framework}:${d.function_name}`}>
-                  <td>{d.framework}</td>
-                  <td>{d.function_name}</td>
-                  <td>{d.score}</td>
-                  <td className="muted">{d.evidence_summary}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+
+          {activeTab === "graph" && (
+            <KnowledgeGraphExplorer
+              token={token}
+              cases={snapshot?.cases ?? []}
+              selectedCaseId={selectedCaseId}
+              fullGraph={snapshot?.full_graph ?? null}
+              riskyAssets={snapshot?.risky_assets ?? []}
+              onSelectCase={setSelectedCaseId}
+              onError={setError}
+            />
+          )}
+
+          {activeTab === "incidents" && (
+            <IncidentsAgentsTab
+              token={token}
+              cases={snapshot?.cases ?? []}
+              alerts={snapshot?.alerts ?? []}
+              selectedCaseId={selectedCaseId}
+              onSelectCase={setSelectedCaseId}
+              onRefresh={() => refreshSnapshot(token)}
+              onError={setError}
+            />
+          )}
+
+          {activeTab === "telemetry" && (
+            <TelemetryMLTab
+              token={token}
+              rules={snapshot?.rules ?? []}
+              mlModels={snapshot?.ml_models ?? []}
+              onRefresh={() => refreshSnapshot(token)}
+              onError={setError}
+            />
+          )}
+
+          {activeTab === "twin" && (
+            <TwinSoarTab
+              token={token}
+              cases={snapshot?.cases ?? []}
+              selectedCaseId={selectedCaseId}
+              approvals={snapshot?.approvals ?? []}
+              soarActions={snapshot?.soar_actions ?? []}
+              onRefresh={() => refreshSnapshot(token)}
+              onError={setError}
+            />
+          )}
+
+          {activeTab === "predictive" && (
+            <PredictivePostureTab
+              token={token}
+              predictive={snapshot?.predictive ?? null}
+              posture={snapshot?.posture ?? null}
+              onError={setError}
+            />
+          )}
+
+          {activeTab === "blockchain" && (
+            <BlockchainTab
+              token={token}
+              anchors={snapshot?.anchors ?? []}
+              recentAudit={snapshot?.recent_audit ?? []}
+              auditValid={snapshot?.audit_verify ?? null}
+              onRefresh={() => refreshSnapshot(token)}
+              onError={setError}
+            />
+          )}
+        </main>
+      </div>
     </div>
   );
 }

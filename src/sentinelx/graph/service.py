@@ -62,13 +62,14 @@ class RiskyAssetRank(BaseModel):
 
 
 class GraphSummary(BaseModel):
-    """Subgraph projection for a case or whole environment."""
+    """Subgraph projection for a case or whole environment with grounded evidence."""
 
     node_count: int
     edge_count: int
     nodes: list[GraphNodeOut]
     edges: list[GraphEdgeOut]
     shared_suspicious_entities: list[str]
+    evidence_events: dict[str, dict[str, Any]] = {}
 
 
 class KnowledgeGraphService:
@@ -383,6 +384,7 @@ class KnowledgeGraphService:
                 key = f"{target.entity_type}:{target.entity_key}"
                 event_links.setdefault(key, set()).add(e.src_node_id)
         shared = sorted(k for k, ev_set in event_links.items() if len(ev_set) >= 2)
+        evidence_events = self._load_evidence_details(sub_nodes, sub_edges)
 
         return GraphSummary(
             node_count=len(sub_nodes),
@@ -408,7 +410,93 @@ class KnowledgeGraphService:
                 for e in sub_edges
             ],
             shared_suspicious_entities=shared,
+            evidence_events=evidence_events,
         )
+
+    def get_full_graph(self, *, max_nodes: int = 120) -> GraphSummary:
+        """Return full environment Knowledge Graph with grounded evidence details."""
+        nodes = list(self._session.execute(select(EntityNode)).scalars().all())[:max_nodes]
+        node_ids = {n.node_id for n in nodes}
+        node_map = {n.node_id: n for n in nodes}
+        edges = [
+            e
+            for e in self._session.execute(select(EntityEdge)).scalars().all()
+            if e.src_node_id in node_ids and e.dst_node_id in node_ids
+        ]
+
+        event_links: dict[str, set[str]] = {}
+        for e in edges:
+            if e.relation_type == "ASSOCIATED_WITH" and e.dst_node_id in node_map:
+                target = node_map[e.dst_node_id]
+                key = f"{target.entity_type}:{target.entity_key}"
+                event_links.setdefault(key, set()).add(e.src_node_id)
+        shared = sorted(k for k, ev_set in event_links.items() if len(ev_set) >= 2)
+        evidence_events = self._load_evidence_details(nodes, edges)
+
+        return GraphSummary(
+            node_count=len(nodes),
+            edge_count=len(edges),
+            nodes=[
+                GraphNodeOut(
+                    node_id=n.node_id,
+                    entity_type=n.entity_type,
+                    entity_key=n.entity_key,
+                    attributes=n.attributes,
+                )
+                for n in nodes
+            ],
+            edges=[
+                GraphEdgeOut(
+                    edge_id=e.edge_id,
+                    src_node_id=e.src_node_id,
+                    dst_node_id=e.dst_node_id,
+                    relation_type=e.relation_type,
+                    weight=e.weight,
+                    evidence_event_id=e.evidence_event_id,
+                )
+                for e in edges
+            ],
+            shared_suspicious_entities=shared,
+            evidence_events=evidence_events,
+        )
+
+    def _load_evidence_details(
+        self,
+        nodes: list[EntityNode],
+        edges: list[EntityEdge],
+    ) -> dict[str, dict[str, Any]]:
+        ev_ids = {n.entity_key for n in nodes if n.entity_type == "event"} | {
+            e.evidence_event_id for e in edges if e.evidence_event_id
+        }
+        if not ev_ids:
+            return {}
+        rows = (
+            self._session.execute(select(EventRecord).where(EventRecord.event_id.in_(ev_ids)))
+            .scalars()
+            .all()
+        )
+        return {
+            ev.event_id: {
+                "event_id": ev.event_id,
+                "timestamp": ev.timestamp.isoformat(),
+                "source": ev.source,
+                "source_type": ev.source_type,
+                "event_type": ev.event_type,
+                "severity_label": ev.severity_label,
+                "src_ip": ev.src_ip,
+                "dst_ip": ev.dst_ip,
+                "dst_port": ev.dst_port,
+                "user": ev.user,
+                "host": ev.host,
+                "process_name": ev.process_name,
+                "domain": ev.domain,
+                "action": ev.action,
+                "is_deception": ev.is_deception,
+                "injection_suspected": ev.injection_suspected,
+                "raw_reference": ev.raw_reference,
+            }
+            for ev in rows
+        }
 
     def rank_risky_assets(self, *, top_n: int = 10) -> list[RiskyAssetRank]:
         """Rank hosts, IPs, and users by graph degree and connected alert activity."""
