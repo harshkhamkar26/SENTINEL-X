@@ -15,6 +15,7 @@ from sentinelx.audit.service import AuditService
 from sentinelx.core.config import Settings
 from sentinelx.db.demo_seed import ensure_demo_seeded_if_empty, seed_full_demo_flow
 from sentinelx.db.models import (
+    AgentRunRecord,
     AlertDetectionLink,
     AlertRecord,
     AuditLogRecord,
@@ -193,21 +194,41 @@ def build_case_precision_brief(
 
     latest_inv_dto = None
     if latest_report is not None:
+        agent_runs = (
+            session.execute(
+                select(AgentRunRecord)
+                .where(AgentRunRecord.case_id == case.case_id)
+                .order_by(AgentRunRecord.created_at.asc())
+            )
+            .scalars()
+            .all()
+        )
         latest_inv_dto = {
             "report_id": latest_report.report_id,
             "case_id": latest_report.case_id,
             "routing_tier": latest_report.routing_tier,
             "executive_summary": latest_report.executive_summary,
-            "timeline": latest_report.timeline,
-            "hypotheses": latest_report.hypotheses,
-            "conclusions": latest_report.conclusions,
+            "timeline": latest_report.timeline or [],
+            "hypotheses": latest_report.hypotheses or [],
+            "conclusions": latest_report.conclusions or [],
             "verified_claim_count": latest_report.verified_claim_count,
             "rejected_claim_count": latest_report.rejected_claim_count,
-            "missing_evidence": latest_report.missing_evidence,
-            "recommended_actions": latest_report.recommended_actions,
+            "missing_evidence": latest_report.missing_evidence or [],
+            "recommended_actions": latest_report.recommended_actions or [],
             "risk_score": latest_report.risk_score,
-            "risk_breakdown": latest_report.risk_breakdown,
+            "risk_breakdown": latest_report.risk_breakdown or {},
             "escalated_to_human": latest_report.escalated_to_human,
+            "agent_runs": [
+                {
+                    "run_id": r.run_id,
+                    "agent_name": r.agent_name,
+                    "execution_state": r.execution_state,
+                    "duration_ms": r.duration_ms,
+                    "confidence": r.confidence,
+                    "uncertainty": r.uncertainty,
+                }
+                for r in agent_runs
+            ],
         }
 
     return {

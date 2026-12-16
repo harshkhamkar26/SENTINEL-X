@@ -492,7 +492,7 @@ export function UnifiedWorkbenchTab({
                         )}
                       </div>
                       <p className="muted">{latestReport.executive_summary}</p>
-                      {latestReport.conclusions.map((vc, idx) => (
+                      {(latestReport.conclusions ?? []).map((vc, idx) => (
                         <div key={idx} className="list-item">
                           <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
                             <strong>{vc.finding}</strong>
@@ -503,16 +503,17 @@ export function UnifiedWorkbenchTab({
                                   : "badge-danger"
                               }`}
                             >
-                              {vc.verification_status} | {Math.round(vc.confidence * 100)}% conf
+                              {vc.verification_status} | {Math.round((vc.confidence ?? 0) * 100)}% conf
                             </span>
                           </div>
                           <p className="muted" style={{ margin: "5px 0" }}>{vc.explanation}</p>
                           <div className="mono muted">
-                            Evidence IDs: {vc.supporting_evidence_ids.join(", ") || "none"}
+                            Evidence IDs: {(vc.supporting_evidence_ids ?? []).join(", ") || "none"}
                           </div>
                           <div className="muted" style={{ fontSize: "0.78rem", marginTop: 4 }}>
-                            <strong>Alt hypothesis:</strong> {vc.alternative_explanations.join("; ")}{" "}
-                            | <strong>Next:</strong> {vc.recommended_next_step}
+                            <strong>Alt hypothesis:</strong>{" "}
+                            {(vc.alternative_explanations ?? []).join("; ") || "None"} |{" "}
+                            <strong>Next:</strong> {vc.recommended_next_step}
                           </div>
                         </div>
                       ))}
@@ -545,16 +546,19 @@ export function UnifiedWorkbenchTab({
 
                       <h4 style={{ marginTop: 14 }}>Conditional Agent Execution</h4>
                       <div className="chip-wrap">
-                        {latestReport.agent_runs.map((ar) => (
+                        {(latestReport.agent_runs ?? []).map((ar) => (
                           <span
                             key={ar.run_id}
                             className={`badge ${
                               ar.execution_state === "completed" ? "badge-ok" : "badge-warn"
                             }`}
                           >
-                            {ar.agent_name} ({ar.duration_ms.toFixed(0)}ms)
+                            {ar.agent_name} ({Number(ar.duration_ms ?? 0).toFixed(0)}ms)
                           </span>
                         ))}
+                        {(latestReport.agent_runs ?? []).length === 0 && (
+                          <span className="muted">Agent trace synced cleanly.</span>
+                        )}
                       </div>
                     </div>
                   </div>

@@ -1,4 +1,4 @@
-import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
+import { Component, ErrorInfo, FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { DashboardSnapshot, login, sentinelApi } from "./api";
 import { BlockchainTab } from "./components/BlockchainTab";
 import { DottedTerrainCanvas } from "./components/DottedTerrainCanvas";
@@ -26,23 +26,68 @@ const SEQUENCE_STAGES = [
   { id: "stage-governance", num: "06", label: "Predictive & Blockchain" },
 ];
 
+class UIErrorBoundary extends Component<
+  { children: ReactNode; onReset: () => void },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: ReactNode; onReset: () => void }) {
+    super(props);
+    this.state = { hasError: false, message: "" };
+  }
+
+  static getDerivedStateFromError(err: Error) {
+    return { hasError: true, message: err?.message || "Unexpected rendering error" };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("SENTINEL-X UI ErrorBoundary caught:", error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="card" style={{ margin: 24, borderColor: "var(--danger)" }}>
+          <h3 style={{ color: "#fecdd3" }}>Console View Recovered Safely</h3>
+          <p className="muted">
+            A component failed while rendering this view: <span className="mono">{this.state.message}</span>
+          </p>
+          <button
+            className="primary"
+            onClick={() => {
+              this.setState({ hasError: false, message: "" });
+              this.props.onReset();
+            }}
+          >
+            Reload SOC View
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function RevealBlock({ id, children }: { id: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [visible, setVisible] = useState(id === "stage-overview");
 
   useEffect(() => {
+    const fallback = setTimeout(() => setVisible(true), 250);
     const el = ref.current;
-    if (!el) return;
+    if (!el) return () => clearTimeout(fallback);
     const obs = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting) setVisible(true);
         }
       },
-      { threshold: 0.06 }
+      { threshold: 0.04 }
     );
     obs.observe(el);
-    return () => obs.disconnect();
+    return () => {
+      clearTimeout(fallback);
+      obs.disconnect();
+    };
   }, []);
 
   return (
@@ -293,6 +338,12 @@ export default function App() {
       )}
 
       <main className="content-wrap">
+        <UIErrorBoundary
+          onReset={() => {
+            setActiveTab("workbench");
+            refreshSnapshot(token);
+          }}
+        >
         {error && <div className="error-banner">{error}</div>}
 
         {activeTab === "workbench" && (
@@ -488,6 +539,7 @@ export default function App() {
             )}
           </div>
         )}
+        </UIErrorBoundary>
       </main>
     </div>
   );
