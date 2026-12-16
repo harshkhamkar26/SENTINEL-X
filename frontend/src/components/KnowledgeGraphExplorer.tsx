@@ -9,6 +9,7 @@ import {
   RiskyAssetItem,
   sentinelApi,
 } from "../api";
+import { DottedTerrainCanvas } from "./DottedTerrainCanvas";
 
 interface KnowledgeGraphExplorerProps {
   token: string;
@@ -544,18 +545,24 @@ export function KnowledgeGraphExplorer({
 
       {/* Main Graph Canvas + Grounded Evidence Inspector */}
       <div className="kg-split">
-        <div className="card" style={{ padding: 0, overflow: "hidden", position: "relative" }}>
-          <svg
-            ref={svgRef}
-            viewBox="0 0 900 520"
-            style={{
-              width: "100%",
-              height: compact ? 410 : 520,
-              background:
-                "radial-gradient(circle at center, rgba(16, 28, 52, 0.95) 0%, #050912 100%)",
-              cursor: dragNodeRef.current ? "grabbing" : "grab",
-              display: "block",
-            }}
+        <div
+          className="card card-emerald-glow"
+          style={{ padding: 0, overflow: "hidden", position: "relative" }}
+        >
+          <div style={{ position: "relative", height: compact ? 410 : 520, background: "#05090c" }}>
+            <DottedTerrainCanvas height={compact ? 410 : 520} active={physicsActive} />
+            <svg
+              ref={svgRef}
+              viewBox="0 0 900 520"
+              style={{
+                position: "relative",
+                zIndex: 2,
+                width: "100%",
+                height: compact ? 410 : 520,
+                background: "transparent",
+                cursor: dragNodeRef.current ? "grabbing" : "grab",
+                display: "block",
+              }}
             onWheel={(e) => {
               e.preventDefault();
               const delta = e.deltaY < 0 ? 0.1 : -0.1;
@@ -586,7 +593,7 @@ export function KnowledgeGraphExplorer({
                 markerHeight="6"
                 orient="auto-start-reverse"
               >
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#2dd4bf" />
               </marker>
               <marker
                 id="arrow-path"
@@ -597,7 +604,7 @@ export function KnowledgeGraphExplorer({
                 markerHeight="7"
                 orient="auto-start-reverse"
               >
-                <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24" />
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b" />
               </marker>
             </defs>
 
@@ -620,7 +627,13 @@ export function KnowledgeGraphExplorer({
 
                 const mx = (s.x + t.x) / 2;
                 const my = (s.y + t.y) / 2;
-                const edgePathD = `M ${s.x.toFixed(1)} ${s.y.toFixed(1)} L ${t.x.toFixed(1)} ${t.y.toFixed(1)}`;
+                const dx = t.x - s.x;
+                const dy = t.y - s.y;
+                const bend = eIdx % 2 === 0 ? 18 : -18;
+                const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+                const cx = mx + (-dy / dist) * bend;
+                const cy = my + (dx / dist) * bend;
+                const edgePathD = `M ${s.x.toFixed(1)} ${s.y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${t.x.toFixed(1)} ${t.y.toFixed(1)}`;
 
                 return (
                   <g
@@ -632,22 +645,20 @@ export function KnowledgeGraphExplorer({
                       setSelectedEdge(edge);
                     }}
                   >
-                    <line
-                      x1={s.x}
-                      y1={s.y}
-                      x2={t.x}
-                      y2={t.y}
+                    <path
+                      d={edgePathD}
+                      fill="none"
                       stroke={
                         isSelected
-                          ? "#38bdf8"
+                          ? "#34d399"
                           : onAttackPath
-                            ? "#fbbf24"
+                            ? "#f59e0b"
                             : highPriorityEdge
-                              ? "#475569"
-                              : "#283548"
+                              ? "#2dd4bf"
+                              : "#1f3a34"
                       }
-                      strokeWidth={isSelected ? 3 : onAttackPath ? 2.6 : highPriorityEdge ? 1.7 : 1.2}
-                      strokeOpacity={paths.length > 0 && !onAttackPath ? 0.25 : 0.9}
+                      strokeWidth={isSelected ? 3 : onAttackPath ? 2.6 : highPriorityEdge ? 1.8 : 1.25}
+                      strokeOpacity={paths.length > 0 && !onAttackPath ? 0.22 : 0.88}
                       className={
                         onAttackPath ? "edge-attack-path" : physicsActive ? "edge-live-flow" : ""
                       }
@@ -655,12 +666,12 @@ export function KnowledgeGraphExplorer({
                     />
                     {physicsActive && (highPriorityEdge || eIdx % 2 === 0) && eIdx < 40 && (
                       <circle
-                        r={onAttackPath ? 3.4 : 2.2}
-                        fill={onAttackPath ? "#fbbf24" : "#38bdf8"}
-                        fillOpacity={0.9}
+                        r={onAttackPath ? 3.5 : 2.3}
+                        fill={onAttackPath ? "#f59e0b" : "#34d399"}
+                        fillOpacity={0.95}
                       >
                         <animateMotion
-                          dur={`${onAttackPath ? 1.3 : 2.3 + (eIdx % 4) * 0.45}s`}
+                          dur={`${onAttackPath ? 1.2 : 2.2 + (eIdx % 4) * 0.45}s`}
                           repeatCount="indefinite"
                           path={edgePathD}
                         />
@@ -731,7 +742,7 @@ export function KnowledgeGraphExplorer({
                     )}
                     <circle
                       r={meta.radius}
-                      fill="#09101e"
+                      fill="#071014"
                       stroke={meta.color}
                       strokeWidth={2.5}
                     />
@@ -759,7 +770,8 @@ export function KnowledgeGraphExplorer({
                 );
               })}
             </g>
-          </svg>
+            </svg>
+          </div>
           <div
             style={{
               padding: "10px 14px",

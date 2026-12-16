@@ -186,20 +186,11 @@ export function UnifiedWorkbenchTab({
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
-      {/* Executive Purpose Banner */}
-      <div className="explain-box" style={{ marginBottom: 0 }}>
-        <strong>Unified Evidence-Grounded SOC Workbench:</strong> Instead of solving alerts one by
-        one across disconnected tools, every problem set occurring inside the system is localized
-        here to exact <strong>zones, hosts, services, ports, accounts, and processes</strong>,
-        mapped on the <strong>live knowledge graph</strong>, verified by <strong>8 AI agents</strong>
-        , and safely contained via <strong>Digital Twin blast-radius ranking</strong>.
-      </div>
-
       {statusBanner && <div className="success-banner" style={{ marginBottom: 0 }}>{statusBanner}</div>}
 
       <div className="wb-shell">
         {/* LEFT RAIL: Correlated Incidents & Problem Counts */}
-        <aside className="card wb-case-rail">
+        <aside className="card" style={{ position: "sticky", top: 116, maxHeight: "calc(100vh - 134px)", overflowY: "auto" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
             <h3 style={{ margin: 0 }}>Active Incidents ({cases.length})</h3>
             <button className="sm" onClick={() => onNavigate("graph")}>
@@ -298,11 +289,14 @@ export function UnifiedWorkbenchTab({
             </div>
 
             {/* ZONE 1: EXACT SYSTEM LOCALIZATION + PROBLEM SETS */}
-            <div className="card">
+            <div id="stage-localization" className="card" style={{ scrollMarginTop: 118 }}>
               <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
                 <div>
-                  <h3 style={{ margin: 0 }}>
-                    1. Exact System Localization — Where Inside Your Infrastructure This Occurs
+                  <span className="mono" style={{ fontSize: "0.71rem", color: "var(--accent-bright)" }}>
+                    STAGE 02 // SYSTEM LOCALIZATION &amp; PROBLEM CLUSTERS
+                  </span>
+                  <h3 style={{ margin: "2px 0 0" }}>
+                    Where Inside Your Infrastructure This Occurs
                   </h3>
                   <p className="muted" style={{ margin: "2px 0 0" }}>
                     Precisely maps affected infrastructure segments, hosted services, downstream
@@ -434,11 +428,14 @@ export function UnifiedWorkbenchTab({
             </div>
 
             {/* ZONE 2: LIVE CASE KNOWLEDGE GRAPH */}
-            <div className="card" style={{ padding: 12 }}>
+            <div id="stage-graph" className="card card-emerald-glow" style={{ padding: 12, scrollMarginTop: 118 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, padding: "0 4px" }}>
                 <div>
-                  <h3 style={{ margin: 0 }}>
-                    2. Live Attack-Path Knowledge Graph (Incident Subgraph)
+                  <span className="mono" style={{ fontSize: "0.71rem", color: "var(--accent-bright)" }}>
+                    STAGE 03 // LIVE ATTACK-PATH KNOWLEDGE GRAPH
+                  </span>
+                  <h3 style={{ margin: "2px 0 0" }}>
+                    Connected Incident Topology &amp; Telemetry Stream
                   </h3>
                   <p className="muted" style={{ margin: "2px 0 0", fontSize: "0.82rem" }}>
                     Live physics &amp; streaming signals linking every compromised host, account, IP,
@@ -464,9 +461,12 @@ export function UnifiedWorkbenchTab({
             </div>
 
             {/* ZONE 3: 8-AGENT EVIDENCE-FIRST INVESTIGATION + EXPLAINABLE RISK + RAW EVIDENCE */}
-            <div className="card">
-              <h3 style={{ marginTop: 0 }}>
-                3. Grounded 8-Agent Investigation, Explainable Risk &amp; Raw Telemetry
+            <div id="stage-agents" className="card" style={{ scrollMarginTop: 118 }}>
+              <span className="mono" style={{ fontSize: "0.71rem", color: "var(--accent-bright)" }}>
+                STAGE 04 // EVIDENCE-FIRST 8-AGENT INVESTIGATION &amp; EXPLAINABLE RISK
+              </span>
+              <h3 style={{ marginTop: 2 }}>
+                Verified Conclusions, Risk Attribution &amp; Raw Grounded Events
               </h3>
 
               {latestReport ? (
@@ -647,7 +647,7 @@ export function UnifiedWorkbenchTab({
                           key={ev.event_id}
                           style={
                             isHi
-                              ? { background: "rgba(56, 189, 248, 0.14)" }
+                              ? { background: "rgba(16, 185, 129, 0.16)" }
                               : undefined
                           }
                         >
@@ -682,9 +682,12 @@ export function UnifiedWorkbenchTab({
             </div>
 
             {/* ZONE 4: DIGITAL TWIN RANKED CONTAINMENT & POLICY-GATED SOAR */}
-            <div className="card">
-              <h3 style={{ marginTop: 0 }}>
-                4. Digital Twin Impact-Ranked Containment &amp; Policy-Gated Execution
+            <div id="stage-soar" className="card" style={{ scrollMarginTop: 118 }}>
+              <span className="mono" style={{ fontSize: "0.71rem", color: "var(--accent-bright)" }}>
+                STAGE 05 // DIGITAL TWIN BLAST-RADIUS SIMULATION &amp; SAFE SOAR
+              </span>
+              <h3 style={{ marginTop: 2 }}>
+                Impact-Ranked Containment &amp; Policy-Gated Execution
               </h3>
               <p className="muted" style={{ marginTop: 0 }}>
                 Options below are pre-simulated in the Digital Twin and sorted from{" "}
