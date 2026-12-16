@@ -18,6 +18,9 @@ interface KnowledgeGraphExplorerProps {
   riskyAssets: RiskyAssetItem[];
   onSelectCase: (id: string) => void;
   onError: (msg: string) => void;
+  compact?: boolean;
+  forcedScope?: "full" | "case";
+  initialGraph?: GraphSummary | null;
 }
 
 interface SimNode extends GraphNodeItem {
@@ -25,6 +28,7 @@ interface SimNode extends GraphNodeItem {
   y: number;
   vx: number;
   vy: number;
+  phase: number;
 }
 
 const ENTITY_META: Record<
@@ -60,13 +64,19 @@ export function KnowledgeGraphExplorer({
   riskyAssets,
   onSelectCase,
   onError,
+  compact = false,
+  forcedScope,
+  initialGraph = null,
 }: KnowledgeGraphExplorerProps) {
-  const [scope, setScope] = useState<"full" | "case">(fullGraph?.node_count ? "full" : "case");
-  const [graph, setGraph] = useState<GraphSummary | null>(fullGraph);
-  const [showEvents, setShowEvents] = useState<boolean>(true);
+  const [scope, setScope] = useState<"full" | "case">(
+    forcedScope ?? (fullGraph?.node_count ? "full" : "case")
+  );
+  const [graph, setGraph] = useState<GraphSummary | null>(initialGraph ?? fullGraph);
+  const [showEvents, setShowEvents] = useState<boolean>(!compact);
   const [physicsActive, setPhysicsActive] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [hiddenTypes, setHiddenTypes] = useState<Set<string>>(new Set());
+  const energyRef = useRef<number>(1);
 
   const [selectedNode, setSelectedNode] = useState<GraphNodeItem | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<GraphEdgeItem | null>(null);
@@ -84,9 +94,21 @@ export function KnowledgeGraphExplorer({
   const [simNodes, setSimNodes] = useState<SimNode[]>([]);
   const simNodesRef = useRef<SimNode[]>([]);
 
+  // Sync forced scope & initial graph if provided by parent workbench
+  useEffect(() => {
+    if (forcedScope) {
+      setScope(forcedScope);
+    }
+  }, [forcedScope]);
+
   // Load graph based on scope
   useEffect(() => {
     if (!token) return;
+    if (scope === "case" && initialGraph) {
+      setGraph(initialGraph);
+      energyRef.current = 1;
+      return;
+    }
     if (scope === "full") {
       if (fullGraph) {
         setGraph(fullGraph);
@@ -101,10 +123,13 @@ export function KnowledgeGraphExplorer({
     if (scope === "case" && selectedCaseId) {
       sentinelApi
         .getCaseGraph(token, selectedCaseId)
-        .then(setGraph)
+        .then((g) => {
+          setGraph(g);
+          energyRef.current = 1;
+        })
         .catch((e) => onError(String(e)));
     }
-  }, [token, scope, selectedCaseId, fullGraph]);
+  }, [token, scope, selectedCaseId, fullGraph, initialGraph]);
 
   // Filter nodes & edges
   const visibleData = useMemo(() => {
@@ -135,7 +160,14 @@ export function KnowledgeGraphExplorer({
     const initialized: SimNode[] = visibleData.nodes.map((n, idx) => {
       const existing = prevMap.get(n.node_id);
       if (existing) {
-        return { ...n, x: existing.x, y: existing.y, vx: existing.vx, vy: existing.vy };
+        return {
+          ...n,
+          x: existing.x,
+          y: existing.y,
+          vx: existing.vx,
+          vy: existing.vy,
+          phase: existing.phase,
+        };
       }
       const angle = (2 * Math.PI * idx) / count;
       const ring = n.entity_type === "case" ? 50 : n.entity_type === "alert" ? 130 : 210;
@@ -145,6 +177,7 @@ export function KnowledgeGraphExplorer({
         y: H / 2 + ring * Math.sin(angle) + ((idx % 3) - 1) * 14,
         vx: 0,
         vy: 0,
+        phase: idx * 0.73,
       };
     });
 
@@ -161,7 +194,7 @@ export function KnowledgeGraphExplorer({
     }
   }, [visibleData.nodes]);
 
-  // Lightweight 60fps spring-force layout loop
+  // Continuous live force-directed + ambient orbital motion loop
   useEffect(() => {
     if (!physicsActive || visibleData.nodes.length === 0) return;
     const W = 900;
@@ -175,21 +208,25 @@ export function KnowledgeGraphExplorer({
       if (nCount === 0) return;
 
       const idxMap = new Map(nodes.map((n, i) => [n.node_id, i]));
+      const settleFactor = Math.max(0.22, energyRef.current);
+      energyRef.current = Math.max(0.22, energyRef.current * 0.992);
 
-      // Repulsion between nodes
+      // Repulsion + smooth continuous ambient drift
       for (let i = 0; i < nCount; i++) {
         const a = nodes[i];
         if (dragNodeRef.current === a.node_id) continue;
-        // Center gravity
-        a.vx += (W / 2 - a.x) * 0.004;
-        a.vy += (H / 2 - a.y) * 0.004;
+        a.vx += (W / 2 - a.x) * 0.0042;
+        a.vy += (H / 2 - a.y) * 0.0042;
+        // Continuous live breathing motion so network topology visibly stays alive
+        a.vx += Math.sin(ticks * 0.025 + a.phase) * 0.075;
+        a.vy += Math.cos(ticks * 0.021 + a.phase * 1.17) * 0.075;
 
         for (let j = i + 1; j < nCount; j++) {
           const b = nodes[j];
           const dx = a.x - b.x;
           const dy = a.y - b.y;
           const distSq = dx * dx + dy * dy + 25;
-          const force = 1600 / distSq;
+          const force = (1650 * settleFactor) / distSq;
           const dist = Math.sqrt(distSq);
           const fx = (dx / dist) * force;
           const fy = (dy / dist) * force;
@@ -214,8 +251,8 @@ export function KnowledgeGraphExplorer({
         const dx = t.x - s.x;
         const dy = t.y - s.y;
         const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-        const targetDist = 115;
-        const spring = (dist - targetDist) * 0.025;
+        const targetDist = compact ? 105 : 120;
+        const spring = (dist - targetDist) * 0.024;
         const fx = (dx / dist) * spring;
         const fy = (dy / dist) * spring;
         if (dragNodeRef.current !== s.node_id) {
@@ -230,22 +267,20 @@ export function KnowledgeGraphExplorer({
 
       for (const n of nodes) {
         if (dragNodeRef.current === n.node_id) continue;
-        n.vx *= 0.82;
-        n.vy *= 0.82;
+        n.vx *= 0.8;
+        n.vy *= 0.8;
         n.x = Math.max(36, Math.min(W - 36, n.x + n.vx));
         n.y = Math.max(36, Math.min(H - 36, n.y + n.vy));
       }
 
       ticks += 1;
       setSimNodes([...nodes]);
-      if (ticks < 220) {
-        rafId = requestAnimationFrame(step);
-      }
+      rafId = requestAnimationFrame(step);
     };
 
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [physicsActive, visibleData.edges, visibleData.nodes.length]);
+  }, [physicsActive, compact, visibleData.edges, visibleData.nodes.length]);
 
   const highlightedNodes = useMemo(() => {
     const set = new Set<string>();
@@ -323,17 +358,18 @@ export function KnowledgeGraphExplorer({
   }
 
   return (
-    <div style={{ display: "grid", gap: 16 }}>
-      <div className="explain-box">
-        <strong>Why Grounded Knowledge Graphs Matter:</strong> Isolated alerts don&apos;t show how
-        an attacker moved. This interactive graph connects real <strong>IPs, Users, Hosts,
-        Processes, Alerts, Incidents, and MITRE ATT&amp;CK Techniques</strong>—and every edge traces
-        back to a verified <span className="mono">event_id</span>. Drag any node, zoom, or trace an
-        attack path below.
-      </div>
+    <div style={{ display: "grid", gap: compact ? 10 : 16 }}>
+      {!compact && (
+        <div className="explain-box">
+          <strong>Live Evidence-Grounded Knowledge Graph:</strong> Attackers pivot across IPs,
+          users, hosts, processes, and techniques. This graph runs live force topology and
+          streams animated relationship signals across real telemetry entities—every single edge
+          traces back to a verifiable <span className="mono">event_id</span>.
+        </div>
+      )}
 
       {/* Controls Bar */}
-      <div className="card" style={{ padding: "12px 16px" }}>
+      <div className="card" style={{ padding: compact ? "10px 12px" : "12px 16px" }}>
         <div
           style={{
             display: "flex",
@@ -344,11 +380,20 @@ export function KnowledgeGraphExplorer({
           }}
         >
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <select value={scope} onChange={(e) => setScope(e.target.value as "full" | "case")}>
-              <option value="full">Full Threat Landscape</option>
-              <option value="case">Selected Case Subgraph</option>
-            </select>
-            {scope === "case" && (
+            <span
+              className="badge badge-ok"
+              title="Continuous live spring physics & streaming edge signals"
+            >
+              <span className="live-dot" />
+              {physicsActive ? "Live Motion" : "Paused"}
+            </span>
+            {!forcedScope && (
+              <select value={scope} onChange={(e) => setScope(e.target.value as "full" | "case")}>
+                <option value="full">Full Threat Landscape</option>
+                <option value="case">Selected Case Subgraph</option>
+              </select>
+            )}
+            {!forcedScope && scope === "case" && (
               <select value={selectedCaseId} onChange={(e) => onSelectCase(e.target.value)}>
                 {cases.map((c) => (
                   <option key={c.case_id} value={c.case_id}>
@@ -361,27 +406,36 @@ export function KnowledgeGraphExplorer({
               placeholder="Search node (IP, user, host, T1110)..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              style={{ width: 220 }}
+              style={{ width: compact ? 185 : 220 }}
             />
-            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.84rem" }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.82rem" }}>
               <input
                 type="checkbox"
                 checked={showEvents}
                 onChange={(e) => setShowEvents(e.target.checked)}
               />
-              Show Raw Event Nodes
+              Raw Events
             </label>
           </div>
 
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             <button className="sm" onClick={() => setPhysicsActive((v) => !v)}>
-              {physicsActive ? "Pause Physics" : "Resume Physics"}
+              {physicsActive ? "Pause Live" : "Resume Live"}
+            </button>
+            <button
+              className="sm"
+              onClick={() => {
+                energyRef.current = 1;
+                setPhysicsActive(true);
+              }}
+            >
+              Re-layout
             </button>
             <button className="sm" onClick={() => setZoom((z) => Math.min(2.4, +(z + 0.2).toFixed(2)))}>
-              Zoom +
+              +
             </button>
             <button className="sm" onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.2).toFixed(2)))}>
-              Zoom -
+              -
             </button>
             <button
               className="sm"
@@ -390,7 +444,7 @@ export function KnowledgeGraphExplorer({
                 setPan({ x: 0, y: 0 });
               }}
             >
-              Reset View
+              Reset
             </button>
           </div>
         </div>
@@ -435,55 +489,57 @@ export function KnowledgeGraphExplorer({
         </div>
 
         {/* Attack Path Tracer */}
-        <div
-          style={{
-            display: "flex",
-            gap: 8,
-            flexWrap: "wrap",
-            alignItems: "center",
-            marginTop: 10,
-            paddingTop: 10,
-            borderTop: "1px solid var(--border)",
-          }}
-        >
-          <span className="muted">
-            <strong>Attack Path Tracer:</strong>
-          </span>
-          <select value={pathSource} onChange={(e) => setPathSource(e.target.value)}>
-            {selectableEntityKeys.map((k) => (
-              <option key={`src-${k}`} value={k}>
-                From: {k}
-              </option>
-            ))}
-          </select>
-          <select value={pathTarget} onChange={(e) => setPathTarget(e.target.value)}>
-            {selectableEntityKeys.map((k) => (
-              <option key={`dst-${k}`} value={k}>
-                To: {k}
-              </option>
-            ))}
-          </select>
-          <button
-            className="sm primary"
-            disabled={!pathSource || !pathTarget}
-            onClick={async () => {
-              try {
-                onError("");
-                const res = await sentinelApi.findGraphPaths(token, pathSource, pathTarget);
-                setPaths(res);
-              } catch (err) {
-                onError(err instanceof Error ? err.message : "Path query failed");
-              }
+        {!compact && (
+          <div
+            style={{
+              display: "flex",
+              gap: 8,
+              flexWrap: "wrap",
+              alignItems: "center",
+              marginTop: 10,
+              paddingTop: 10,
+              borderTop: "1px solid var(--border)",
             }}
           >
-            Trace Shortest Attack Path
-          </button>
-          {paths.length > 0 && (
-            <button className="sm" onClick={() => setPaths([])}>
-              Clear Path ({paths[0].hops} hops)
+            <span className="muted">
+              <strong>Attack Path Tracer:</strong>
+            </span>
+            <select value={pathSource} onChange={(e) => setPathSource(e.target.value)}>
+              {selectableEntityKeys.map((k) => (
+                <option key={`src-${k}`} value={k}>
+                  From: {k}
+                </option>
+              ))}
+            </select>
+            <select value={pathTarget} onChange={(e) => setPathTarget(e.target.value)}>
+              {selectableEntityKeys.map((k) => (
+                <option key={`dst-${k}`} value={k}>
+                  To: {k}
+                </option>
+              ))}
+            </select>
+            <button
+              className="sm primary"
+              disabled={!pathSource || !pathTarget}
+              onClick={async () => {
+                try {
+                  onError("");
+                  const res = await sentinelApi.findGraphPaths(token, pathSource, pathTarget);
+                  setPaths(res);
+                } catch (err) {
+                  onError(err instanceof Error ? err.message : "Path query failed");
+                }
+              }}
+            >
+              Trace Shortest Attack Path
             </button>
-          )}
-        </div>
+            {paths.length > 0 && (
+              <button className="sm" onClick={() => setPaths([])}>
+                Clear Path ({paths[0].hops} hops)
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Main Graph Canvas + Grounded Evidence Inspector */}
@@ -494,7 +550,7 @@ export function KnowledgeGraphExplorer({
             viewBox="0 0 900 520"
             style={{
               width: "100%",
-              height: 520,
+              height: compact ? 410 : 520,
               background:
                 "radial-gradient(circle at center, rgba(16, 28, 52, 0.95) 0%, #050912 100%)",
               cursor: dragNodeRef.current ? "grabbing" : "grab",
@@ -546,8 +602,8 @@ export function KnowledgeGraphExplorer({
             </defs>
 
             <g transform={`translate(${450 + pan.x}, ${260 + pan.y}) scale(${zoom}) translate(-450, -260)`}>
-              {/* Edges */}
-              {visibleData.edges.map((edge) => {
+              {/* Edges + Live Signal Packets */}
+              {visibleData.edges.map((edge, eIdx) => {
                 const s = nodeById.get(edge.src_node_id);
                 const t = nodeById.get(edge.dst_node_id);
                 if (!s || !t) return null;
@@ -556,9 +612,15 @@ export function KnowledgeGraphExplorer({
                 const tTag = `${t.entity_type}:${t.entity_key}`;
                 const onAttackPath = highlightedNodes.has(sTag) && highlightedNodes.has(tTag);
                 const isSelected = selectedEdge?.edge_id === edge.edge_id;
+                const highPriorityEdge =
+                  onAttackPath ||
+                  edge.relation_type === "GENERATED_ALERT" ||
+                  edge.relation_type === "INDICATES_TECHNIQUE" ||
+                  edge.relation_type === "PART_OF_INCIDENT";
 
                 const mx = (s.x + t.x) / 2;
                 const my = (s.y + t.y) / 2;
+                const edgePathD = `M ${s.x.toFixed(1)} ${s.y.toFixed(1)} L ${t.x.toFixed(1)} ${t.y.toFixed(1)}`;
 
                 return (
                   <g
@@ -575,12 +637,35 @@ export function KnowledgeGraphExplorer({
                       y1={s.y}
                       x2={t.x}
                       y2={t.y}
-                      stroke={isSelected ? "#38bdf8" : onAttackPath ? "#fbbf24" : "#334155"}
-                      strokeWidth={isSelected ? 3 : onAttackPath ? 2.6 : 1.4}
-                      strokeOpacity={paths.length > 0 && !onAttackPath ? 0.28 : 0.88}
-                      className={onAttackPath ? "edge-attack-path" : ""}
+                      stroke={
+                        isSelected
+                          ? "#38bdf8"
+                          : onAttackPath
+                            ? "#fbbf24"
+                            : highPriorityEdge
+                              ? "#475569"
+                              : "#283548"
+                      }
+                      strokeWidth={isSelected ? 3 : onAttackPath ? 2.6 : highPriorityEdge ? 1.7 : 1.2}
+                      strokeOpacity={paths.length > 0 && !onAttackPath ? 0.25 : 0.9}
+                      className={
+                        onAttackPath ? "edge-attack-path" : physicsActive ? "edge-live-flow" : ""
+                      }
                       markerEnd={onAttackPath ? "url(#arrow-path)" : "url(#arrow-default)"}
                     />
+                    {physicsActive && (highPriorityEdge || eIdx % 2 === 0) && eIdx < 40 && (
+                      <circle
+                        r={onAttackPath ? 3.4 : 2.2}
+                        fill={onAttackPath ? "#fbbf24" : "#38bdf8"}
+                        fillOpacity={0.9}
+                      >
+                        <animateMotion
+                          dur={`${onAttackPath ? 1.3 : 2.3 + (eIdx % 4) * 0.45}s`}
+                          repeatCount="indefinite"
+                          path={edgePathD}
+                        />
+                      </circle>
+                    )}
                     {(isSelected || onAttackPath) && (
                       <text
                         x={mx}
@@ -605,6 +690,11 @@ export function KnowledgeGraphExplorer({
                 const onPath = highlightedNodes.has(tag);
                 const dimmed = paths.length > 0 && !onPath;
                 const isShared = graph?.shared_suspicious_entities.includes(tag);
+                const isCriticalEntity =
+                  node.entity_type === "case" ||
+                  node.entity_type === "alert" ||
+                  Boolean(isShared) ||
+                  onPath;
 
                 return (
                   <g
@@ -621,9 +711,18 @@ export function KnowledgeGraphExplorer({
                       setSelectedNode(node);
                     }}
                   >
+                    {physicsActive && isCriticalEntity && (
+                      <circle
+                        r={meta.radius + 7}
+                        fill="none"
+                        stroke={onPath ? "#fbbf24" : meta.color}
+                        strokeWidth={1.6}
+                        className="node-halo-pulse"
+                      />
+                    )}
                     {(isSelected || isShared || onPath) && (
                       <circle
-                        r={meta.radius + 6}
+                        r={meta.radius + 5}
                         fill="none"
                         stroke={isSelected ? "#ffffff" : onPath ? "#fbbf24" : "#fb7185"}
                         strokeWidth={2}

@@ -103,3 +103,19 @@ def test_full_end_to_end_soc_workflow(
     full_graph_resp = client.get("/api/v1/graph/full", headers=analyst_headers)
     assert full_graph_resp.status_code == 200
     assert full_graph_resp.json()["node_count"] >= 5
+
+    # 8. Precision incident localization & unified resolution brief
+    assert snap["cases"]
+    first_case_id = snap["cases"][0]["case_id"]
+    assert first_case_id in snap["precision_briefs"]
+    brief = snap["precision_briefs"][first_case_id]
+    assert "system_localization" in brief
+    assert "problem_sets" in brief
+    assert "twin_containment_options" in brief
+
+    brief_resp = client.get(
+        f"/api/v1/dashboard/cases/{first_case_id}/precision-brief",
+        headers=analyst_headers,
+    )
+    assert brief_resp.status_code == 200
+    assert brief_resp.json()["case_id"] == first_case_id

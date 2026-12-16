@@ -1,22 +1,21 @@
 import { FormEvent, useEffect, useState } from "react";
 import { DashboardSnapshot, login, sentinelApi } from "./api";
 import { BlockchainTab } from "./components/BlockchainTab";
-import { CommandCenterTab, NavTabId } from "./components/CommandCenterTab";
-import { IncidentsAgentsTab } from "./components/IncidentsAgentsTab";
 import { KnowledgeGraphExplorer } from "./components/KnowledgeGraphExplorer";
 import { PredictivePostureTab } from "./components/PredictivePostureTab";
 import { TelemetryMLTab } from "./components/TelemetryMLTab";
 import { TwinSoarTab } from "./components/TwinSoarTab";
+import { UnifiedWorkbenchTab } from "./components/UnifiedWorkbenchTab";
+import { NavTabId } from "./components/nav";
 
 const NAV_ITEMS: Array<{ id: NavTabId; label: string }> = [
-  { id: "command", label: "Command Center" },
-  { id: "graph", label: "Knowledge Graph" },
-  { id: "incidents", label: "Incidents & 8-Agents" },
-  { id: "telemetry", label: "Telemetry, Rules & ML" },
-  { id: "twin", label: "Digital Twin & SOAR" },
-  { id: "predictive", label: "Predictive & Posture" },
-  { id: "blockchain", label: "Blockchain & Audit" },
+  { id: "workbench", label: "SOC Workbench" },
+  { id: "graph", label: "Live Threat Graph" },
+  { id: "detection", label: "Telemetry, Rules & ML" },
+  { id: "governance", label: "Posture, Twin & Blockchain" },
 ];
+
+type GovernanceSubView = "predictive" | "twin" | "blockchain";
 
 export default function App() {
   const [token, setToken] = useState<string>(() => sessionStorage.getItem("sx_token") || "");
@@ -24,7 +23,8 @@ export default function App() {
   const [username, setUsername] = useState<string>("admin");
   const [password, setPassword] = useState<string>("");
   const [error, setError] = useState<string>("");
-  const [activeTab, setActiveTab] = useState<NavTabId>("command");
+  const [activeTab, setActiveTab] = useState<NavTabId>("workbench");
+  const [govView, setGovView] = useState<GovernanceSubView>("predictive");
   const [busy, setBusy] = useState<boolean>(false);
 
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
@@ -105,8 +105,9 @@ export default function App() {
             Autonomous Defense Platform
           </p>
           <div className="explain-box">
-            <strong>RBAC Protected Console:</strong> Sign in to inspect grounded Knowledge Graphs,
-            8-agent investigations, Digital Twin blast-radius simulations, and Merkle audit proofs.
+            <strong>RBAC Protected Console:</strong> Sign in to localize incidents across system
+            infrastructure, inspect the live Knowledge Graph, review 8-agent grounded conclusions,
+            and verify Merkle audit proofs.
           </div>
           {error && <div className="error-banner">{error}</div>}
           <form onSubmit={handleLogin} style={{ display: "grid", gap: 12 }}>
@@ -134,11 +135,10 @@ export default function App() {
 
   const badgeCount = (id: NavTabId): number | undefined => {
     if (!snapshot) return undefined;
-    if (id === "incidents") return snapshot.counts.cases;
+    if (id === "workbench") return snapshot.counts.cases;
     if (id === "graph") return snapshot.full_graph.node_count;
-    if (id === "twin")
-      return snapshot.approvals.filter((a) => a.approval_status === "pending").length;
-    if (id === "blockchain") return snapshot.anchors.length;
+    if (id === "detection") return snapshot.counts.rules;
+    if (id === "governance") return snapshot.anchors.length;
     return undefined;
   };
 
@@ -152,7 +152,7 @@ export default function App() {
             <span>SENTINEL-X</span>
           </div>
           <div className="brand-sub">
-            Autonomous SOC &amp; Evidence-Grounded Cyber Defense
+            Evidence-Grounded SOC &amp; Live Defense Platform
           </div>
         </div>
 
@@ -188,7 +188,7 @@ export default function App() {
           <div>
             <strong>{NAV_ITEMS.find((i) => i.id === activeTab)?.label}</strong>
             <div className="muted" style={{ fontSize: "0.78rem" }}>
-              AI assists reasoning — deterministic policy &amp; evidence verification govern action.
+              AI investigates with grounded evidence — deterministic policy &amp; digital twin govern action.
             </div>
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -215,31 +215,31 @@ export default function App() {
           {/* Top KPI Strip */}
           <section className="kpi-grid">
             <div className="card">
-              <div className="kpi-label">NIST CSF 2.0</div>
+              <div className="kpi-label">Active Incidents / Alerts</div>
               <div className="kpi-value">
-                {snapshot?.posture.overall_csf_score ?? "--"}
-                <span className="muted"> /100</span>
+                {snapshot?.counts.cases ?? 0}{" "}
+                <span className="muted">/ {snapshot?.counts.alerts ?? 0} alerts</span>
               </div>
             </div>
             <div className="card">
-              <div className="kpi-label">NIST AI RMF</div>
-              <div className="kpi-value">
-                {snapshot?.posture.overall_ai_rmf_score ?? "--"}
-                <span className="muted"> /100</span>
-              </div>
-            </div>
-            <div className="card">
-              <div className="kpi-label">Events / Cases</div>
-              <div className="kpi-value">
-                {snapshot?.counts.events ?? 0}{" "}
-                <span className="muted">/ {snapshot?.counts.cases ?? 0} cases</span>
-              </div>
-            </div>
-            <div className="card">
-              <div className="kpi-label">Knowledge Graph</div>
+              <div className="kpi-label">Live Knowledge Graph</div>
               <div className="kpi-value">
                 {snapshot?.full_graph.node_count ?? 0}{" "}
                 <span className="muted">nodes / {snapshot?.full_graph.edge_count ?? 0} edges</span>
+              </div>
+            </div>
+            <div className="card">
+              <div className="kpi-label">NIST CSF 2.0 / AI RMF</div>
+              <div className="kpi-value">
+                {snapshot?.posture.overall_csf_score ?? "--"}{" "}
+                <span className="muted">/ {snapshot?.posture.overall_ai_rmf_score ?? "--"}</span>
+              </div>
+            </div>
+            <div className="card">
+              <div className="kpi-label">Telemetry Events</div>
+              <div className="kpi-value">
+                {snapshot?.counts.events ?? 0}{" "}
+                <span className="muted">({snapshot?.counts.quarantined ?? 0} blocked)</span>
               </div>
             </div>
             <div className="card">
@@ -258,12 +258,17 @@ export default function App() {
             </div>
           </section>
 
-          {activeTab === "command" && (
-            <CommandCenterTab
+          {activeTab === "workbench" && (
+            <UnifiedWorkbenchTab
+              token={token}
               snapshot={snapshot}
+              selectedCaseId={selectedCaseId}
+              busy={busy}
+              onSelectCase={setSelectedCaseId}
               onNavigate={setActiveTab}
               onSeedDemo={handleSeedDemo}
-              busy={busy}
+              onRefresh={() => refreshSnapshot(token)}
+              onError={setError}
             />
           )}
 
@@ -279,19 +284,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === "incidents" && (
-            <IncidentsAgentsTab
-              token={token}
-              cases={snapshot?.cases ?? []}
-              alerts={snapshot?.alerts ?? []}
-              selectedCaseId={selectedCaseId}
-              onSelectCase={setSelectedCaseId}
-              onRefresh={() => refreshSnapshot(token)}
-              onError={setError}
-            />
-          )}
-
-          {activeTab === "telemetry" && (
+          {activeTab === "detection" && (
             <TelemetryMLTab
               token={token}
               rules={snapshot?.rules ?? []}
@@ -301,36 +294,64 @@ export default function App() {
             />
           )}
 
-          {activeTab === "twin" && (
-            <TwinSoarTab
-              token={token}
-              cases={snapshot?.cases ?? []}
-              selectedCaseId={selectedCaseId}
-              approvals={snapshot?.approvals ?? []}
-              soarActions={snapshot?.soar_actions ?? []}
-              onRefresh={() => refreshSnapshot(token)}
-              onError={setError}
-            />
-          )}
+          {activeTab === "governance" && (
+            <div style={{ display: "grid", gap: 16 }}>
+              <div
+                className="card"
+                style={{ padding: "10px 14px", display: "flex", gap: 8, flexWrap: "wrap" }}
+              >
+                <button
+                  className={govView === "predictive" ? "primary sm" : "sm"}
+                  onClick={() => setGovView("predictive")}
+                >
+                  Predictive Risk, Validation &amp; NIST Posture
+                </button>
+                <button
+                  className={govView === "twin" ? "primary sm" : "sm"}
+                  onClick={() => setGovView("twin")}
+                >
+                  Digital Twin Topology &amp; SOAR Queue
+                </button>
+                <button
+                  className={govView === "blockchain" ? "primary sm" : "sm"}
+                  onClick={() => setGovView("blockchain")}
+                >
+                  Audit Hash Chain &amp; Merkle Blockchain
+                </button>
+              </div>
 
-          {activeTab === "predictive" && (
-            <PredictivePostureTab
-              token={token}
-              predictive={snapshot?.predictive ?? null}
-              posture={snapshot?.posture ?? null}
-              onError={setError}
-            />
-          )}
+              {govView === "predictive" && (
+                <PredictivePostureTab
+                  token={token}
+                  predictive={snapshot?.predictive ?? null}
+                  posture={snapshot?.posture ?? null}
+                  onError={setError}
+                />
+              )}
 
-          {activeTab === "blockchain" && (
-            <BlockchainTab
-              token={token}
-              anchors={snapshot?.anchors ?? []}
-              recentAudit={snapshot?.recent_audit ?? []}
-              auditValid={snapshot?.audit_verify ?? null}
-              onRefresh={() => refreshSnapshot(token)}
-              onError={setError}
-            />
+              {govView === "twin" && (
+                <TwinSoarTab
+                  token={token}
+                  cases={snapshot?.cases ?? []}
+                  selectedCaseId={selectedCaseId}
+                  approvals={snapshot?.approvals ?? []}
+                  soarActions={snapshot?.soar_actions ?? []}
+                  onRefresh={() => refreshSnapshot(token)}
+                  onError={setError}
+                />
+              )}
+
+              {govView === "blockchain" && (
+                <BlockchainTab
+                  token={token}
+                  anchors={snapshot?.anchors ?? []}
+                  recentAudit={snapshot?.recent_audit ?? []}
+                  auditValid={snapshot?.audit_verify ?? null}
+                  onRefresh={() => refreshSnapshot(token)}
+                  onError={setError}
+                />
+              )}
+            </div>
           )}
         </main>
       </div>

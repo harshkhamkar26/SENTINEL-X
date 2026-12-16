@@ -1,10 +1,12 @@
-"""Unified dashboard snapshot & one-click demo orchestration endpoint."""
+"""Unified dashboard snapshot, precision localization briefs, and demo orchestration."""
 
 from __future__ import annotations
 
+from collections import defaultdict
 from typing import Any
 
-from fastapi import APIRouter, Depends
+import networkx as nx
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -13,11 +15,15 @@ from sentinelx.audit.service import AuditService
 from sentinelx.core.config import Settings
 from sentinelx.db.demo_seed import ensure_demo_seeded_if_empty, seed_full_demo_flow
 from sentinelx.db.models import (
+    AlertDetectionLink,
     AlertRecord,
     AuditLogRecord,
     CaseRecord,
+    DetectionRecord,
     DetectionRuleRecord,
     EventRecord,
+    EvidenceRecord,
+    InvestigationReportRecord,
     MerkleAnchorRecord,
     MLModelVersionRecord,
     QuarantinedEvent,
@@ -33,8 +39,230 @@ from sentinelx.policy.engine import PolicyEngineService
 from sentinelx.posture.engine import PostureAssessmentService
 from sentinelx.predictive.engine import PredictiveRiskService
 from sentinelx.soar.adapters import SOARExecutorService
+from sentinelx.twin.simulator import DigitalTwinSimulator
 
 router = APIRouter(prefix="/api/v1/dashboard", tags=["dashboard"])
+
+
+def build_case_precision_brief(
+    session: Session,
+    case: CaseRecord,
+    *,
+    kg: KnowledgeGraphService | None = None,
+    twin: DigitalTwinSimulator | None = None,
+) -> dict[str, Any]:
+    """Build exact system localization, problem sets, grounded evidence, and twin options."""
+    kg_svc = kg or KnowledgeGraphService(session)
+    twin_sim = twin or DigitalTwinSimulator()
+
+    alerts = list(
+        session.execute(select(AlertRecord).where(AlertRecord.case_id == case.case_id))
+        .scalars()
+        .all()
+    )
+    alert_ids = [a.alert_id for a in alerts]
+    det_ids: set[str] = set()
+    if alert_ids:
+        det_ids.update(
+            session.execute(
+                select(AlertDetectionLink.detection_id).where(
+                    AlertDetectionLink.alert_id.in_(alert_ids)
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+    ev_links = list(
+        session.execute(select(EvidenceRecord).where(EvidenceRecord.case_id == case.case_id))
+        .scalars()
+        .all()
+    )
+    for row in ev_links:
+        if row.detection_id:
+            det_ids.add(row.detection_id)
+
+    detections = (
+        list(
+            session.execute(
+                select(DetectionRecord).where(DetectionRecord.detection_id.in_(det_ids))
+            )
+            .scalars()
+            .all()
+        )
+        if det_ids
+        else []
+    )
+    event_ids = {d.event_id for d in detections} | {r.event_id for r in ev_links if r.event_id}
+    events = (
+        list(
+            session.execute(
+                select(EventRecord)
+                .where(EventRecord.event_id.in_(event_ids))
+                .order_by(EventRecord.timestamp.asc())
+            )
+            .scalars()
+            .all()
+        )
+        if event_ids
+        else []
+    )
+
+    hosts = sorted({e.host for e in events if e.host})
+    accounts = sorted({e.user for e in events if e.user})
+    processes = sorted({e.process_name for e in events if e.process_name})
+    domains = sorted({e.domain for e in events if e.domain})
+    ports = sorted({int(e.dst_port) for e in events if e.dst_port is not None})
+    external_ips = sorted(
+        {
+            ip
+            for e in events
+            for ip in (e.src_ip, e.dst_ip)
+            if ip and not ip.startswith("10.") and not ip.startswith("192.168.")
+        }
+    )
+
+    zones: set[str] = set()
+    services: set[str] = set()
+    downstream: set[str] = set()
+    for h in hosts:
+        asset = twin_sim.assets.get(h)
+        if asset:
+            zones.add(asset.zone)
+            services.update(asset.services_hosted)
+            if h in twin_sim.dependency_graph:
+                downstream.update(nx.descendants(twin_sim.dependency_graph, h))
+    for acct in accounts:
+        services.update(twin_sim.service_users.get(acct, []))
+
+    # Group detections into precise problem sets
+    grouped_dets: dict[str, list[DetectionRecord]] = defaultdict(list)
+    for d in detections:
+        grouped_dets[d.rule_id].append(d)
+
+    problem_sets: list[dict[str, Any]] = []
+    for rule_id, dets in grouped_dets.items():
+        top = dets[0]
+        ev_refs = sorted({d.event_id for d in dets})
+        matched_evs = [e for e in events if e.event_id in ev_refs]
+        targets = sorted({e.host or e.dst_ip or e.domain or "local" for e in matched_evs})
+        problem_sets.append(
+            {
+                "rule_id": rule_id,
+                "problem_name": top.rule_title,
+                "detector_type": top.detector_type,
+                "severity": top.severity_label,
+                "confidence": round(max(d.confidence for d in dets), 3),
+                "mitre_techniques": sorted({t for d in dets for t in (d.mitre_techniques or [])}),
+                "affected_targets": targets,
+                "event_count": len(ev_refs),
+                "evidence_event_ids": ev_refs,
+                "plain_explanation": (
+                    f"{len(ev_refs)} telemetry event(s) matched '{top.rule_title}' targeting "
+                    f"{', '.join(targets)}."
+                ),
+            }
+        )
+    problem_sets.sort(key=lambda p: p["confidence"], reverse=True)
+
+    # Pre-simulate ranked containment options using Digital Twin
+    twin_options: list[dict[str, Any]] = []
+    if external_ips:
+        sim = twin_sim.simulate_response(action_type="block_ip", target=external_ips[0])
+        twin_options.append(sim.model_dump())
+    for acct in accounts:
+        if not acct.startswith("canary"):
+            sim = twin_sim.simulate_response(action_type="disable_user", target=acct)
+            twin_options.append(sim.model_dump())
+            break
+    if hosts:
+        sim = twin_sim.simulate_response(action_type="isolate_host", target=hosts[0])
+        twin_options.append(sim.model_dump())
+    twin_options.sort(key=lambda item: item["operational_impact_score"])
+
+    latest_report = (
+        session.execute(
+            select(InvestigationReportRecord)
+            .where(InvestigationReportRecord.case_id == case.case_id)
+            .order_by(InvestigationReportRecord.created_at.desc())
+            .limit(1)
+        )
+        .scalars()
+        .first()
+    )
+
+    latest_inv_dto = None
+    if latest_report is not None:
+        latest_inv_dto = {
+            "report_id": latest_report.report_id,
+            "case_id": latest_report.case_id,
+            "routing_tier": latest_report.routing_tier,
+            "executive_summary": latest_report.executive_summary,
+            "timeline": latest_report.timeline,
+            "hypotheses": latest_report.hypotheses,
+            "conclusions": latest_report.conclusions,
+            "verified_claim_count": latest_report.verified_claim_count,
+            "rejected_claim_count": latest_report.rejected_claim_count,
+            "missing_evidence": latest_report.missing_evidence,
+            "recommended_actions": latest_report.recommended_actions,
+            "risk_score": latest_report.risk_score,
+            "risk_breakdown": latest_report.risk_breakdown,
+            "escalated_to_human": latest_report.escalated_to_human,
+        }
+
+    return {
+        "case_id": case.case_id,
+        "system_localization": {
+            "hosts": hosts,
+            "zones": sorted(zones) or ["unmapped"],
+            "services": sorted(services),
+            "downstream_dependencies": sorted(downstream),
+            "ports": ports,
+            "accounts": accounts,
+            "processes": processes,
+            "domains": domains,
+            "external_ips": external_ips,
+        },
+        "problem_sets": problem_sets,
+        "evidence_rows": [
+            {
+                "event_id": e.event_id,
+                "timestamp": e.timestamp.isoformat(),
+                "source": e.source,
+                "event_type": e.event_type,
+                "severity_label": e.severity_label,
+                "src_ip": e.src_ip,
+                "dst_ip": e.dst_ip,
+                "dst_port": e.dst_port,
+                "user": e.user,
+                "host": e.host,
+                "process_name": e.process_name,
+                "domain": e.domain,
+                "action": e.action,
+                "is_deception": e.is_deception,
+                "raw_reference": e.raw_reference,
+            }
+            for e in events
+        ],
+        "twin_containment_options": twin_options,
+        "case_graph": kg_svc.get_case_subgraph(case.case_id).model_dump(),
+        "latest_investigation": latest_inv_dto,
+    }
+
+
+@router.get("/cases/{case_id}/precision-brief")
+def get_case_precision_brief(
+    case_id: str,
+    _: User = Depends(require_roles("analyst", "responder", "manager", "admin")),
+    session: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Return exact system localization, problem sets, and twin-ranked options for a case."""
+    case = session.get(CaseRecord, case_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail=f"Case '{case_id}' not found.")
+    kg = KnowledgeGraphService(session)
+    kg.sync_from_database()
+    return build_case_precision_brief(session, case, kg=kg)
 
 
 @router.post("/seed-full-demo")
@@ -71,6 +299,7 @@ def get_dashboard_snapshot(
 
     kg = KnowledgeGraphService(session)
     kg.sync_from_database()
+    twin = DigitalTwinSimulator()
 
     cases = list(
         session.execute(select(CaseRecord).order_by(CaseRecord.opened_at.desc())).scalars().all()
@@ -124,6 +353,9 @@ def get_dashboard_snapshot(
     audit_verify = AuditService(session).verify_chain()
     full_graph = kg.get_full_graph()
     risky_assets = kg.rank_risky_assets(top_n=10)
+    precision_briefs = {
+        c.case_id: build_case_precision_brief(session, c, kg=kg, twin=twin) for c in cases[:10]
+    }
 
     return {
         "user": {"username": current_user.username, "role": current_user.role},
@@ -183,6 +415,7 @@ def get_dashboard_snapshot(
             }
             for c in cases
         ],
+        "precision_briefs": precision_briefs,
         "alerts": [
             {
                 "alert_id": a.alert_id,

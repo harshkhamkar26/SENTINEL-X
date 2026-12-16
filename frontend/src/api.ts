@@ -358,6 +358,53 @@ export interface SigmaRuleItem {
   version: number;
 }
 
+export interface CasePrecisionBrief {
+  case_id: string;
+  system_localization: {
+    hosts: string[];
+    zones: string[];
+    services: string[];
+    downstream_dependencies: string[];
+    ports: number[];
+    accounts: string[];
+    processes: string[];
+    domains: string[];
+    external_ips: string[];
+  };
+  problem_sets: Array<{
+    rule_id: string;
+    problem_name: string;
+    detector_type: string;
+    severity: string;
+    confidence: number;
+    mitre_techniques: string[];
+    affected_targets: string[];
+    event_count: number;
+    evidence_event_ids: string[];
+    plain_explanation: string;
+  }>;
+  evidence_rows: Array<{
+    event_id: string;
+    timestamp: string;
+    source: string;
+    event_type: string;
+    severity_label: string;
+    src_ip?: string | null;
+    dst_ip?: string | null;
+    dst_port?: number | null;
+    user?: string | null;
+    host?: string | null;
+    process_name?: string | null;
+    domain?: string | null;
+    action: string;
+    is_deception: boolean;
+    raw_reference: string;
+  }>;
+  twin_containment_options: TwinSimulationResult[];
+  case_graph: GraphSummary;
+  latest_investigation: InvestigationReport | null;
+}
+
 export interface QuarantinedItem {
   quarantine_id: string;
   source: string;
@@ -408,6 +455,7 @@ export interface DashboardSnapshot {
   }>;
   full_graph: GraphSummary;
   risky_assets: RiskyAssetItem[];
+  precision_briefs: Record<string, CasePrecisionBrief>;
 }
 
 async function apiRequest<T>(path: string, token: string, options: RequestInit = {}): Promise<T> {
@@ -444,6 +492,8 @@ export async function login(username: string, password: string): Promise<AuthTok
 
 export const sentinelApi = {
   getSnapshot: (token: string) => apiRequest<DashboardSnapshot>("/api/v1/dashboard/snapshot", token),
+  getCasePrecisionBrief: (token: string, caseId: string) =>
+    apiRequest<CasePrecisionBrief>(`/api/v1/dashboard/cases/${caseId}/precision-brief`, token),
   seedFullDemo: (token: string, seed = 42) =>
     apiRequest<Record<string, unknown>>(`/api/v1/dashboard/seed-full-demo?seed=${seed}`, token, {
       method: "POST",
